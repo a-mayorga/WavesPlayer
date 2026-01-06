@@ -5,8 +5,8 @@ The project is inspired by native music applications like YouTube Music and Spot
 
 This repository showcases how I approach frontend architecture, state management, and real-world browser APIs in a small but well-scoped product.
 
-**Live demo:** https://waves-player.vercel.app  
-**Repository:** https://github.com/your-username/waves-player
+**Live demo:** https://waves-player-v1.vercel.app/
+**Repository:** https://github.com/a-mayorga/WavesPlayer
 
 ---
 
@@ -100,8 +100,8 @@ Alberto Mayorga
 Frontend Software Engineer  
 React, Angular, TypeScript, UI/UX
 
-GitHub: https://github.com/your-username  
-LinkedIn: https://linkedin.com/in/your-profile
+GitHub: https://github.com/a-mayorga
+LinkedIn: https://linkedin.com/in/alberto-torres-m
 
 ---
 
