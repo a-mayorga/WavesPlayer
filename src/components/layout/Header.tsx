@@ -3,7 +3,7 @@ import { Search } from 'lucide-react';
 import logoDark from '@/assets/images/waves-player-logo-dark.svg';
 import logoLight from '@/assets/images/waves-player-logo.svg';
 import { useIsMobile } from '@/hooks/useMobile';
-import { useTheme } from '@/components/providers/ThemeProvider';
+import { useTheme } from '@/components/providers/theme-context';
 
 export function Header() {
 	const isMobile = useIsMobile();

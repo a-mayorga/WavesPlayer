@@ -44,7 +44,11 @@ export function PlayerDesktop() {
 						className="w-10 h-10 rounded-full bg-primary text-primary-foreground flex items-center justify-center"
 						onClick={e => {
 							e.stopPropagation();
-							isPlaying ? pause() : play();
+							if (isPlaying) {
+								pause();
+							} else {
+								play();
+							}
 						}}>
 						{isPlaying ? <Pause /> : <Play />}
 					</button>
