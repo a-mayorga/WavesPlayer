@@ -31,7 +31,7 @@ export function useAudioEngine() {
     audioRef.current.play().catch(() => {
       pause();
     });
-  }, [currentTrack]);
+  }, [currentTrack, pause]);
 
   useEffect(() => {
     if (!audioRef.current) return;
@@ -41,7 +41,7 @@ export function useAudioEngine() {
     } else {
       audioRef.current.pause();
     }
-  }, [isPlaying]);
+  }, [isPlaying, pause]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -63,5 +63,5 @@ export function useAudioEngine() {
       audio.removeEventListener("timeupdate", onTimeUpdate);
       audio.removeEventListener("ended", onEnded);
     };
-  }, []);
+  }, [pause, setTime]);
 }

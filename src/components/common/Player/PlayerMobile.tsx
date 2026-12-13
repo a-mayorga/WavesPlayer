@@ -57,7 +57,11 @@ export function PlayerMobile() {
 					<button
 						onClick={e => {
 							e.stopPropagation();
-							isPlaying ? pause() : play();
+							if (isPlaying) {
+								pause();
+							} else {
+								play();
+							}
 						}}
 						className="ml-4">
 						{isPlaying ? (
