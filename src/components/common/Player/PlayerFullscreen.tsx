@@ -1,11 +1,11 @@
 import { ChevronDown } from 'lucide-react';
-import type { CSSProperties } from 'react';
+import { useRef, type RefObject } from 'react';
 
 import { PlayerControls } from './PlayerControls';
-import { rangeProgress } from './mobilePlayerTransition';
 
 type PlayerFullscreenProps = {
-	expansion: number;
+	headerRef: RefObject<HTMLDivElement | null>;
+	controlsRef: RefObject<HTMLDivElement | null>;
 	controlsTop: number;
 	onCollapse: () => void;
 };
@@ -13,40 +13,30 @@ type PlayerFullscreenProps = {
 /**
  * The fullscreen-only chrome for the unified mobile player.
  *
- * The cover and metadata live in PlayerMobile so the same elements can morph
- * continuously between the mini and fullscreen states; this component only
- * fades in the header, collapse affordance, and expanded controls.
+ * The cover and metadata live in PlayerMobile so the same elements can
+ * morph continuously between the mini and fullscreen states. Opacity,
+ * transform, and interactivity of these wrappers are written directly
+ * to the DOM by PlayerMobile's expansion loop (no React re-render per
+ * animation frame); the inline styles here are only the pre-mount
+ * hidden state.
  */
 export function PlayerFullscreen({
-	expansion,
+	headerRef,
+	controlsRef,
 	controlsTop,
 	onCollapse
 }: PlayerFullscreenProps) {
-	const headerOpacity = rangeProgress(expansion, 0.45, 0.9);
-	const controlsOpacity = rangeProgress(expansion, 0.5, 0.95);
-	const isInteractive = expansion > 0.9;
-
-	const headerStyle: CSSProperties = {
-		opacity: headerOpacity,
-		transform: `translateY(${(1 - headerOpacity) * -12}px)`,
-		pointerEvents: isInteractive ? 'auto' : 'none'
-	};
-
-	const controlsStyle: CSSProperties = {
-		top: controlsTop,
-		opacity: controlsOpacity,
-		transform: `translateY(${(1 - controlsOpacity) * 24}px)`,
-		pointerEvents: isInteractive ? 'auto' : 'none'
-	};
-
+	const suppressClickUntilRef = useRef(0);
 	return (
 		<>
 			<div
-				aria-hidden={expansion < 0.5}
-				inert={!isInteractive}
-				className="absolute inset-x-0 top-0 z-20"
+				ref={headerRef}
+				aria-hidden="true"
+				inert
+				className="absolute inset-x-0 top-0 z-20 opacity-0"
 				style={{
-					...headerStyle,
+					pointerEvents: 'none',
+					visibility: 'hidden',
 					paddingTop: 'env(safe-area-inset-top)'
 				}}>
 				<div className="relative flex h-16 items-center justify-center px-4">
@@ -54,8 +44,17 @@ export function PlayerFullscreen({
 						type="button"
 						data-player-no-drag
 						aria-label="Collapse player"
-						onClick={onCollapse}
-						className="absolute left-3 flex h-11 w-11 items-center justify-center rounded-full text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+						onPointerUp={event => {
+							if (!event.isPrimary || event.button !== 0) return;
+							suppressClickUntilRef.current = performance.now() + 500;
+							onCollapse();
+						}}
+						onClick={() => {
+							if (performance.now() < suppressClickUntilRef.current)
+								return;
+							onCollapse();
+						}}
+						className="absolute left-3 flex h-11 w-11 touch-manipulation items-center justify-center rounded-full text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted">
 						<ChevronDown className="h-7 w-7" aria-hidden="true" />
 					</button>
 
@@ -70,11 +69,16 @@ export function PlayerFullscreen({
 			</div>
 
 			<div
+				ref={controlsRef}
 				data-player-no-drag
-				aria-hidden={expansion < 0.5}
-				inert={!isInteractive}
-				className="absolute inset-x-6 z-20"
-				style={controlsStyle}>
+				aria-hidden="true"
+				inert
+				className="absolute inset-x-6 z-20 opacity-0"
+				style={{
+					top: controlsTop,
+					pointerEvents: 'none',
+					visibility: 'hidden'
+				}}>
 				<PlayerControls />
 			</div>
 		</>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PlayerMobile } from './PlayerMobile';
@@ -199,5 +199,218 @@ describe('PlayerMobile', () => {
 		expect(usePlayerStore.getState().isFullscreenOpen).toBe(false);
 		expect(player).toHaveAttribute('data-expansion', '0.000');
 		expect(screen.getByText('No track selected')).toBeInTheDocument();
+	});
+});
+
+describe('PlayerMobile play/pause during transitions (double-tap regression)', () => {
+	let frameCallbacks: Map<number, FrameRequestCallback>;
+	let nextFrameId: number;
+	let frameTime: number;
+
+	function mockAnimationFrames() {
+		frameCallbacks = new Map();
+		nextFrameId = 1;
+		frameTime = performance.now();
+		vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+			const id = nextFrameId++;
+			frameCallbacks.set(id, cb);
+			return id;
+		});
+		vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+			frameCallbacks.delete(id);
+		});
+	}
+
+	function advanceFrames(count: number) {
+		for (let i = 0; i < count; i++) {
+			const pending = [...frameCallbacks.values()];
+			if (pending.length === 0) return;
+			frameCallbacks.clear();
+			frameTime += 16.7;
+			const time = frameTime;
+			act(() => pending.forEach(cb => cb(time)));
+		}
+	}
+
+	function advanceUntil(predicate: () => boolean, maxFrames = 120) {
+		for (let i = 0; i < maxFrames && !predicate(); i++) advanceFrames(1);
+	}
+
+	function tap(element: Element, x = 195, y = 700) {
+		fireEvent.pointerDown(element, {
+			pointerId: 9,
+			isPrimary: true,
+			button: 0,
+			clientX: x,
+			clientY: y
+		});
+		fireEvent.pointerUp(element, {
+			pointerId: 9,
+			isPrimary: true,
+			button: 0,
+			clientX: x,
+			clientY: y
+		});
+		fireEvent.click(element);
+	}
+
+	function playPauseButtons(container: HTMLElement, label: 'Play' | 'Pause') {
+		const buttons = [
+			...container.querySelectorAll<HTMLButtonElement>(
+				`button[aria-label="${label}"]`
+			)
+		];
+		return {
+			mini: buttons.find(b => b.className.includes('w-11'))!,
+			fullscreen: buttons.find(b => b.className.includes('w-14'))!
+		};
+	}
+
+	beforeEach(() => {
+		setViewport();
+		mockReducedMotion(false);
+		mockAnimationFrames();
+		usePlayerStore.setState({
+			currentTrack: track,
+			isPlaying: true,
+			currentTime: 15,
+			duration: 30,
+			progress: 50,
+			isFullscreenOpen: false
+		});
+	});
+
+	it('pauses with one tap in fullscreen while the opening animation is still running', () => {
+		const { container } = render(<PlayerMobile />);
+		const player = screen.getByTestId('mobile-player');
+
+		tap(player, 120, 800);
+		expect(usePlayerStore.getState().isFullscreenOpen).toBe(true);
+
+		// ~170ms into the spring: controls are visible but the sheet has
+		// not settled. This is where the first tap used to be swallowed.
+		advanceFrames(10);
+		const expansion = Number(player.dataset.expansion);
+		expect(expansion).toBeGreaterThan(0.45);
+		expect(expansion).toBeLessThan(0.95);
+
+		const { fullscreen } = playPauseButtons(container, 'Pause');
+		const controls = fullscreen.closest('[data-player-no-drag]') as HTMLElement;
+		expect(controls.style.pointerEvents).toBe('auto');
+		expect(controls.inert).toBe(false);
+
+		tap(fullscreen);
+		expect(usePlayerStore.getState().isPlaying).toBe(false);
+		expect(usePlayerStore.getState().isFullscreenOpen).toBe(true);
+	});
+
+	it('pauses with one tap in the mini-player while the collapse animation is still running', () => {
+		usePlayerStore.setState({ isFullscreenOpen: true });
+		const { container } = render(<PlayerMobile />);
+		const player = screen.getByTestId('mobile-player');
+		advanceFrames(2);
+		expect(player).toHaveAttribute('data-expansion', '1.000');
+
+		fireEvent.click(screen.getByRole('button', { name: 'Collapse player' }));
+		expect(usePlayerStore.getState().isFullscreenOpen).toBe(false);
+
+		advanceUntil(() => Number(player.dataset.expansion) <= 0.55);
+		expect(Number(player.dataset.expansion)).toBeGreaterThan(0.05);
+
+		const { mini } = playPauseButtons(container, 'Pause');
+		expect(mini.style.pointerEvents).toBe('auto');
+		expect(mini.inert).toBe(false);
+
+		tap(mini, 340, 800);
+		expect(usePlayerStore.getState().isPlaying).toBe(false);
+		// The tap must not re-open the player.
+		expect(usePlayerStore.getState().isFullscreenOpen).toBe(false);
+
+		advanceUntil(() => player.dataset.expansion === '0.000');
+		expect(player).toHaveAttribute('data-expansion', '0.000');
+	});
+
+	it('does not re-open when a tap lands on the surface mid-collapse', () => {
+		usePlayerStore.setState({ isFullscreenOpen: true });
+		render(<PlayerMobile />);
+		const player = screen.getByTestId('mobile-player');
+		advanceFrames(2);
+
+		fireEvent.click(screen.getByRole('button', { name: 'Collapse player' }));
+		advanceUntil(() => Number(player.dataset.expansion) < 0.5);
+		expect(Number(player.dataset.expansion)).toBeGreaterThan(0.05);
+
+		tap(player, 340, 800);
+		expect(usePlayerStore.getState().isFullscreenOpen).toBe(false);
+
+		advanceUntil(() => player.dataset.expansion === '0.000');
+		expect(player).toHaveAttribute('data-expansion', '0.000');
+	});
+
+	it('plays with one tap from paused in both mini and fullscreen', () => {
+		mockReducedMotion(true);
+		usePlayerStore.setState({ isPlaying: false });
+		const { container } = render(<PlayerMobile />);
+		const player = screen.getByTestId('mobile-player');
+
+		tap(playPauseButtons(container, 'Play').mini, 340, 800);
+		expect(usePlayerStore.getState().isPlaying).toBe(true);
+
+		tap(playPauseButtons(container, 'Pause').mini, 340, 800);
+		expect(usePlayerStore.getState().isPlaying).toBe(false);
+
+		tap(player, 120, 800);
+		expect(player).toHaveAttribute('data-expansion', '1.000');
+		tap(playPauseButtons(container, 'Play').fullscreen);
+		expect(usePlayerStore.getState().isPlaying).toBe(true);
+	});
+
+	it('toggles on pointer-up even if no click follows, and ignores the trailing click', () => {
+		const { container } = render(<PlayerMobile />);
+		const { mini } = playPauseButtons(container, 'Pause');
+
+		// While the sheet moves, the button travels away from the finger
+		// and the browser may never fire click on it.
+		fireEvent.pointerDown(mini, {
+			pointerId: 7, isPrimary: true, button: 0, clientX: 356, clientY: 810
+		});
+		fireEvent.pointerUp(mini, {
+			pointerId: 7, isPrimary: true, button: 0, clientX: 356, clientY: 810
+		});
+		expect(usePlayerStore.getState().isPlaying).toBe(false);
+
+		// A trailing click (when the browser does fire one) must not
+		// toggle a second time.
+		fireEvent.click(mini);
+		expect(usePlayerStore.getState().isPlaying).toBe(false);
+	});
+
+	it('dragging open and closed does not toggle playback', () => {
+		render(<PlayerMobile />);
+		const player = screen.getByTestId('mobile-player');
+
+		fireEvent.pointerDown(player, {
+			pointerId: 5, isPrimary: true, button: 0, clientX: 195, clientY: 800
+		});
+		fireEvent.pointerMove(player, {
+			pointerId: 5, isPrimary: true, clientX: 195, clientY: 300
+		});
+		fireEvent.pointerUp(player, {
+			pointerId: 5, isPrimary: true, button: 0, clientX: 195, clientY: 300
+		});
+		expect(usePlayerStore.getState().isPlaying).toBe(true);
+		advanceUntil(() => player.dataset.expansion === '1.000');
+
+		fireEvent.pointerDown(player, {
+			pointerId: 6, isPrimary: true, button: 0, clientX: 195, clientY: 240
+		});
+		fireEvent.pointerMove(player, {
+			pointerId: 6, isPrimary: true, clientX: 195, clientY: 700
+		});
+		fireEvent.pointerUp(player, {
+			pointerId: 6, isPrimary: true, button: 0, clientX: 195, clientY: 700
+		});
+		expect(usePlayerStore.getState().isPlaying).toBe(true);
+		expect(usePlayerStore.getState().isFullscreenOpen).toBe(false);
 	});
 });
