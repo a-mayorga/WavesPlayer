@@ -15,7 +15,13 @@ export function PlayerControls() {
 					<span className="ml-auto">{formatTime(duration)}</span>
 				</div>
 
-				<div className="h-1 w-full bg-muted rounded cursor-pointer">
+				<div
+					role="progressbar"
+					aria-label="Track progress"
+					aria-valuemin={0}
+					aria-valuemax={100}
+					aria-valuenow={Math.round(progress)}
+					className="h-1 w-full bg-muted rounded">
 					<div
 						className="h-full bg-primary rounded transition-[width] duration-100 ease-linear"
 						style={{
@@ -28,7 +34,9 @@ export function PlayerControls() {
 
 			<div className="flex justify-center">
 				<button
-					className="w-14 h-14 rounded-full bg-primary text-primary-foreground flex items-center justify-center"
+					type="button"
+					aria-label={isPlaying ? 'Pause' : 'Play'}
+					className="w-14 h-14 rounded-full bg-primary text-primary-foreground flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
 					onClick={e => {
 						e.stopPropagation();
 						if (isPlaying) {
