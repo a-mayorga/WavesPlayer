@@ -2,9 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	decideSnapTarget,
+	decayVelocity,
+	getCoverLocalBorderRadius,
 	getDragExpansion,
 	getMobilePlayerGeometry,
-	rangeProgress
+	isSpringSettled,
+	rangeProgress,
+	stepSpring,
+	type SpringState
 } from './mobilePlayerTransition';
 
 describe('mobile player transition logic', () => {
@@ -99,6 +104,60 @@ describe('mobile player transition logic', () => {
 			middle.cover.top + middle.cover.size
 		);
 		expect(fullscreen.containerHeight).toBe(844);
+	});
+
+	it('spring settles at the target without oscillation at 60Hz and 120Hz', () => {
+		for (const fps of [60, 120]) {
+			let spring: SpringState = { position: 0.15, velocity: 2.2 };
+			let previous = spring.position;
+			let frames = 0;
+			while (!isSpringSettled(spring, 1) && frames < fps * 2) {
+				spring = stepSpring(spring, 1, 1 / fps);
+				// Critically damped with positive release velocity:
+				// monotonic approach, never overshoots past fullscreen.
+				expect(spring.position).toBeGreaterThanOrEqual(previous - 1e-9);
+				expect(spring.position).toBeLessThanOrEqual(1.001);
+				previous = spring.position;
+				frames++;
+			}
+			expect(isSpringSettled(spring, 1)).toBe(true);
+			expect(frames / fps).toBeLessThan(1.1);
+		}
+	});
+
+	it('spring frame steps stay even (no alternating big/small jumps)', () => {
+		let spring: SpringState = { position: 0, velocity: 0 };
+		const steps: number[] = [];
+		for (let i = 0; i < 30; i++) {
+			const next = stepSpring(spring, 1, 1 / 120);
+			steps.push(next.position - spring.position);
+			spring = next;
+		}
+		// After the initial ramp, consecutive steps change gradually.
+		for (let i = 6; i < steps.length; i++) {
+			expect(Math.abs(steps[i] - steps[i - 1])).toBeLessThan(0.004);
+		}
+	});
+
+	it('spring clamps negative and huge frame gaps', () => {
+		const state: SpringState = { position: 0.4, velocity: 1 };
+		expect(stepSpring(state, 1, -0.016)).toEqual(state);
+		const jumped = stepSpring(state, 1, 5);
+		expect(jumped.position).toBeLessThan(0.75);
+		expect(Number.isFinite(jumped.velocity)).toBe(true);
+	});
+
+	it('decays stale finger velocity before release', () => {
+		expect(decayVelocity(-1.2, 0)).toBe(-1.2);
+		expect(Math.abs(decayVelocity(-1.2, 90))).toBeLessThan(0.45);
+		expect(Math.abs(decayVelocity(-1.2, 300))).toBeLessThan(0.05);
+	});
+
+	it('quantizes the cover local border radius to whole pixels', () => {
+		// Mini: visible 8px at scale 48/358; fullscreen: 16px at scale 1.
+		expect(getCoverLocalBorderRadius(8, 48 / 358)).toBe(60);
+		expect(getCoverLocalBorderRadius(16, 1)).toBe(16);
+		expect(getCoverLocalBorderRadius(12, 0.5)).toBe(24);
 	});
 
 	it('ramps secondary elements only across their assigned range', () => {

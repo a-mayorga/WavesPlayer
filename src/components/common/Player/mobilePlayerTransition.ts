@@ -79,6 +79,75 @@ export function decideSnapTarget({
 	return projectedExpansion >= 0.42 ? 1 : 0;
 }
 
+/**
+ * Critically damped spring (damping = 2 * sqrt(stiffness)) so the sheet
+ * settles without oscillation. Stiffness 190 gives a peak velocity of
+ * ~4.5 expansions/sec from rest and ~90% of travel in the first 300ms.
+ */
+export const SPRING_STIFFNESS = 190;
+export const SPRING_DAMPING = 2 * Math.sqrt(SPRING_STIFFNESS);
+/** Cap release velocity so a hard flick cannot make the sheet jump. */
+export const MAX_SPRING_VELOCITY = 2.6;
+
+export type SpringState = { position: number; velocity: number };
+
+/**
+ * Advance the spring by `dtSeconds` of real elapsed time, sub-stepped at
+ * 240Hz for stability. Negative or huge frame gaps (tab switch, rAF
+ * timestamp predating the pointer handler) are clamped so a single bad
+ * frame can neither integrate backwards nor teleport the sheet.
+ */
+export function stepSpring(
+	state: SpringState,
+	target: 0 | 1,
+	dtSeconds: number
+): SpringState {
+	const elapsed = clamp(dtSeconds, 0, 0.05);
+	if (elapsed === 0) return state;
+	const steps = Math.max(1, Math.ceil(elapsed / (1 / 240)));
+	const dt = elapsed / steps;
+	let { position, velocity } = state;
+	for (let i = 0; i < steps; i++) {
+		const acceleration =
+			SPRING_STIFFNESS * (target - position) - SPRING_DAMPING * velocity;
+		velocity += acceleration * dt;
+		position += velocity * dt;
+	}
+	return { position, velocity };
+}
+
+export function isSpringSettled(state: SpringState, target: 0 | 1) {
+	return (
+		Math.abs(target - state.position) < 0.001 &&
+		Math.abs(state.velocity) < 0.02
+	);
+}
+
+/**
+ * Finger velocity goes stale the moment the finger stops moving. Decay
+ * the tracked velocity by how long ago the last move sample arrived so
+ * "drag, hold, release" does not launch the spring like a flick.
+ */
+export function decayVelocity(velocityY: number, ageMs: number) {
+	if (ageMs <= 0) return velocityY;
+	return velocityY * Math.exp(-ageMs / 90);
+}
+
+/**
+ * The cover's local (pre-scale) border radius that produces the desired
+ * visible radius, quantized to whole pixels. Writing border-radius
+ * every frame forces the cover layer to repaint its clip (and shadow);
+ * quantizing means most frames skip the write entirely while the
+ * visible radius still morphs smoothly at these sizes.
+ */
+export function getCoverLocalBorderRadius(
+	visibleRadius: number,
+	scale: number
+) {
+	if (scale <= 0) return visibleRadius;
+	return Math.round(visibleRadius / scale);
+}
+
 export function getMobilePlayerGeometry(
 	expansion: number,
 	viewport: MobilePlayerViewport

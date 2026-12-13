@@ -13,11 +13,16 @@ import { PlayerFullscreen } from './PlayerFullscreen';
 import {
 	clamp,
 	decideSnapTarget,
+	decayVelocity,
+	getCoverLocalBorderRadius,
 	getDragExpansion,
 	getMobilePlayerGeometry,
+	isSpringSettled,
 	lerp,
+	MAX_SPRING_VELOCITY,
 	MINI_PLAYER_HEIGHT,
 	rangeProgress,
+	stepSpring,
 	type MobilePlayerViewport
 } from './mobilePlayerTransition';
 import { usePlayerStore } from '@/components/common/Player/player.store';
@@ -95,8 +100,9 @@ export function PlayerMobile() {
 
 	const [viewport, setViewport] = useState<MobilePlayerViewport>(getViewport);
 	const [safeArea, setSafeArea] = useState({ top: 0, bottom: 0 });
-	const [isDragging, setIsDragging] = useState(false);
-	const [isAnimating, setIsAnimating] = useState(false);
+	// Dragging/animating are refs, not state: toggling them at finger
+	// release used to re-render the whole player in the same frame the
+	// spring started, contributing to the released-swipe stutter.
 	const [initialExpansion] = useState<0 | 1>(() =>
 		isFullscreenOpen && currentTrack ? 1 : 0
 	);
@@ -111,6 +117,14 @@ export function PlayerMobile() {
 	const suppressMiniClickUntilRef = useRef(0);
 	const viewportRef = useRef(viewport);
 	const safeAreaRef = useRef(safeArea);
+	const lastCoverRadiusRef = useRef<number | null>(null);
+	const interactivityRef = useRef({
+		mini: null as boolean | null,
+		header: null as boolean | null,
+		controls: null as boolean | null,
+		backdrop: null as boolean | null
+	});
+	const previousBodyOverflowRef = useRef<string | null>(null);
 
 	const safeAreaProbeRef = useRef<HTMLDivElement | null>(null);
 	const containerRef = useRef<HTMLElement | null>(null);
@@ -144,21 +158,22 @@ export function PlayerMobile() {
 		const travel = Math.max(vp.height - MINI_PLAYER_HEIGHT - safe.bottom, 1);
 		const target = targetRef.current;
 		const dragging = (dragRef.current?.maxDistance ?? 0) >= 8;
-		const moving = dragging || animatingRef.current;
+		const cache = interactivityRef.current;
 
 		const container = containerRef.current;
 		if (container) {
 			container.dataset.expansion = expansion.toFixed(3);
 			container.style.transform = `translate3d(0, ${(1 - expansion) * travel}px, 0)`;
-			container.style.willChange = moving ? 'transform' : '';
 		}
 
 		const backdrop = backdropRef.current;
 		if (backdrop) {
 			backdrop.style.opacity = String(expansion * 0.45);
-			backdrop.style.pointerEvents =
-				target === 1 && expansion > 0.5 ? 'auto' : 'none';
-			backdrop.style.willChange = moving ? 'opacity' : '';
+			const interactive = target === 1 && expansion > 0.5;
+			if (cache.backdrop !== interactive) {
+				cache.backdrop = interactive;
+				backdrop.style.pointerEvents = interactive ? 'auto' : 'none';
+			}
 		}
 
 		if (gradientRef.current) {
@@ -178,8 +193,24 @@ export function PlayerMobile() {
 			// edge, which is the mini-player's top edge when collapsed.
 			const top = geometry.cover.top + expansion * safe.top;
 			cover.style.transform = `translate3d(${geometry.cover.left}px, ${top}px, 0) scale(${scale})`;
-			cover.style.borderRadius = `${geometry.cover.borderRadius / scale}px`;
-			cover.style.willChange = moving ? 'transform' : '';
+			// Border-radius writes force the cover layer to repaint its
+			// clip (and shadow) — measured as the single biggest source
+			// of dropped frames in the spring. The local radius is
+			// quantized and only written when it actually changes by a
+			// visible amount, so most frames are pure transform.
+			const radius = getCoverLocalBorderRadius(
+				geometry.cover.borderRadius,
+				scale
+			);
+			if (
+				lastCoverRadiusRef.current === null ||
+				Math.abs(radius - lastCoverRadiusRef.current) >= 2 ||
+				expansion === 0 ||
+				expansion === 1
+			) {
+				lastCoverRadiusRef.current = radius;
+				cover.style.borderRadius = `${radius}px`;
+			}
 		}
 
 		const metadata = metadataRef.current;
@@ -187,7 +218,6 @@ export function PlayerMobile() {
 			const expandedTop = expanded.metadata.top + safe.top;
 			const top = geometry.metadata.top + expansion * safe.top;
 			metadata.style.transform = `translate3d(${geometry.metadata.left - 24}px, ${top - expandedTop}px, 0)`;
-			metadata.style.willChange = moving ? 'transform' : '';
 		}
 		if (titleRef.current) {
 			titleRef.current.style.transform = `scale(${geometry.metadata.titleFontSize / 22})`;
@@ -200,16 +230,24 @@ export function PlayerMobile() {
 
 		// Controls become tappable as soon as they are visible on the
 		// side we are heading to — not after the spring settles.
+		// Interactivity/visibility/aria writes are cached: they only hit
+		// the DOM when the boolean actually flips, not every frame.
 		const miniOpacity = 1 - rangeProgress(expansion, 0, 0.5);
 		const miniButton = miniButtonRef.current;
 		if (miniButton) {
 			const interactive = !dragging && target === 0 && expansion <= 0.55;
 			miniButton.style.opacity = String(miniOpacity);
 			miniButton.style.transform = `translateY(${expansion * 16}px) scale(${0.9 + miniOpacity * 0.1})`;
-			miniButton.style.pointerEvents = interactive ? 'auto' : 'none';
-			miniButton.style.visibility = expansion >= 0.5 ? 'hidden' : 'visible';
-			miniButton.inert = !interactive;
-			miniButton.setAttribute('aria-hidden', String(!interactive));
+			if (cache.mini !== interactive) {
+				cache.mini = interactive;
+				miniButton.style.pointerEvents = interactive ? 'auto' : 'none';
+				miniButton.inert = !interactive;
+				miniButton.setAttribute('aria-hidden', String(!interactive));
+			}
+			const visibility = expansion >= 0.5 ? 'hidden' : 'visible';
+			if (miniButton.style.visibility !== visibility) {
+				miniButton.style.visibility = visibility;
+			}
 		}
 
 		const headerOpacity = rangeProgress(expansion, 0.4, 0.85);
@@ -218,10 +256,16 @@ export function PlayerMobile() {
 			const interactive = !dragging && target === 1 && expansion >= 0.75;
 			header.style.opacity = String(headerOpacity);
 			header.style.transform = `translateY(${(1 - headerOpacity) * -12}px)`;
-			header.style.pointerEvents = interactive ? 'auto' : 'none';
-			header.style.visibility = expansion <= 0.4 ? 'hidden' : 'visible';
-			header.inert = !interactive;
-			header.setAttribute('aria-hidden', String(expansion < 0.5));
+			if (cache.header !== interactive) {
+				cache.header = interactive;
+				header.style.pointerEvents = interactive ? 'auto' : 'none';
+				header.inert = !interactive;
+			}
+			const visibility = expansion <= 0.4 ? 'hidden' : 'visible';
+			if (header.style.visibility !== visibility) {
+				header.style.visibility = visibility;
+				header.setAttribute('aria-hidden', String(expansion < 0.5));
+			}
 		}
 
 		const controlsOpacity = rangeProgress(expansion, 0.35, 0.8);
@@ -230,12 +274,72 @@ export function PlayerMobile() {
 			const interactive = !dragging && target === 1 && expansion >= 0.45;
 			controls.style.opacity = String(controlsOpacity);
 			controls.style.transform = `translateY(${(1 - controlsOpacity) * 24}px)`;
-			controls.style.pointerEvents = interactive ? 'auto' : 'none';
-			controls.style.visibility = expansion <= 0.35 ? 'hidden' : 'visible';
-			controls.inert = !interactive;
-			controls.setAttribute('aria-hidden', String(expansion < 0.5));
+			if (cache.controls !== interactive) {
+				cache.controls = interactive;
+				controls.style.pointerEvents = interactive ? 'auto' : 'none';
+				controls.inert = !interactive;
+			}
+			const visibility = expansion <= 0.35 ? 'hidden' : 'visible';
+			if (controls.style.visibility !== visibility) {
+				controls.style.visibility = visibility;
+				controls.setAttribute('aria-hidden', String(expansion < 0.5));
+			}
 		}
 	}, []);
+
+	/**
+	 * Layer promotion and shadow management, applied once when motion
+	 * starts/stops rather than per frame. During the released spring
+	 * (the phase Alberto reported as stuttery) the sheet/cover shadows
+	 * are dropped entirely: a large blurred shadow repainting while
+	 * the cover scales is expensive, and the darkening backdrop
+	 * already separates the sheet. Shadows fade back in at rest.
+	 * Held dragging keeps shadows, since it already felt fluid.
+	 */
+	const setMotionPhase = useCallback(
+		(phase: 'idle' | 'dragging' | 'spring') => {
+			const moving = phase !== 'idle';
+			const layers: [HTMLElement | null, string][] = [
+				[containerRef.current, 'transform'],
+				[backdropRef.current, 'opacity'],
+				[gradientRef.current, 'opacity'],
+				[coverRef.current, 'transform'],
+				[metadataRef.current, 'transform'],
+				[titleRef.current, 'transform'],
+				[artistRef.current, 'transform'],
+				[miniButtonRef.current, 'transform, opacity'],
+				[headerRef.current, 'transform, opacity'],
+				[controlsRef.current, 'transform, opacity']
+			];
+			for (const [el, willChange] of layers) {
+				if (el) el.style.willChange = moving ? willChange : '';
+			}
+			const shadowless = phase === 'spring';
+			for (const el of [containerRef.current, coverRef.current]) {
+				if (!el) continue;
+				el.style.transition = shadowless
+					? 'none'
+					: 'box-shadow 180ms ease-out';
+				el.style.boxShadow = shadowless ? 'none' : '';
+			}
+			if (containerRef.current) {
+				containerRef.current.style.cursor =
+					phase === 'dragging' ? 'grabbing' : '';
+			}
+			// Background scroll lock, managed imperatively so it does
+			// not need React state.
+			const shouldLock =
+				moving || usePlayerStore.getState().isFullscreenOpen;
+			if (shouldLock && previousBodyOverflowRef.current === null) {
+				previousBodyOverflowRef.current = document.body.style.overflow;
+				document.body.style.overflow = 'hidden';
+			} else if (!shouldLock && previousBodyOverflowRef.current !== null) {
+				document.body.style.overflow = previousBodyOverflowRef.current;
+				previousBodyOverflowRef.current = null;
+			}
+		},
+		[]
+	);
 
 	const cancelAnimation = useCallback(() => {
 		if (animationFrameRef.current !== null) {
@@ -244,9 +348,9 @@ export function PlayerMobile() {
 		}
 		if (animatingRef.current) {
 			animatingRef.current = false;
-			setIsAnimating(false);
+			setMotionPhase(dragRef.current ? 'dragging' : 'idle');
 		}
-	}, []);
+	}, [setMotionPhase]);
 
 	const animateTo = useCallback(
 		(target: 0 | 1, initialVelocity = 0) => {
@@ -255,47 +359,46 @@ export function PlayerMobile() {
 
 			if (prefersReducedMotion() || expansionRef.current === target) {
 				applyExpansion(target);
+				setMotionPhase('idle');
 				return;
 			}
 
-			let position = expansionRef.current;
-			let velocity = clamp(initialVelocity, -4, 4);
-			let lastTime = performance.now();
+			let spring = {
+				position: expansionRef.current,
+				velocity: clamp(
+					initialVelocity,
+					-MAX_SPRING_VELOCITY,
+					MAX_SPRING_VELOCITY
+				)
+			};
+			// Baseline from the first rAF timestamp itself: using
+			// performance.now() here can predate that timestamp and
+			// integrate the first frame backwards.
+			let lastTime: number | null = null;
 			animatingRef.current = true;
-			setIsAnimating(true);
+			setMotionPhase('spring');
 
 			const tick = (now: number) => {
-				// Integrate with real elapsed time (sub-stepped for
-				// stability) so a dropped frame does not stretch the
-				// animation in wall-clock time.
-				const elapsed = Math.min((now - lastTime) / 1000, 0.1);
+				const dt =
+					lastTime === null ? 1 / 120 : (now - lastTime) / 1000;
 				lastTime = now;
-				const steps = Math.max(1, Math.ceil(elapsed / (1 / 240)));
-				const dt = elapsed / steps;
-				for (let i = 0; i < steps; i++) {
-					const acceleration = 210 * (target - position) - 29 * velocity;
-					velocity += acceleration * dt;
-					position += velocity * dt;
-				}
+				spring = stepSpring(spring, target, dt);
 
-				if (
-					Math.abs(target - position) < 0.001 &&
-					Math.abs(velocity) < 0.02
-				) {
+				if (isSpringSettled(spring, target)) {
 					animatingRef.current = false;
 					animationFrameRef.current = null;
-					setIsAnimating(false);
 					applyExpansion(target);
+					setMotionPhase('idle');
 					return;
 				}
 
-				applyExpansion(position);
+				applyExpansion(spring.position);
 				animationFrameRef.current = requestAnimationFrame(tick);
 			};
 
 			animationFrameRef.current = requestAnimationFrame(tick);
 		},
-		[applyExpansion, cancelAnimation]
+		[applyExpansion, cancelAnimation, setMotionPhase]
 	);
 
 	const setFullscreenTarget = useCallback(
@@ -366,16 +469,28 @@ export function PlayerMobile() {
 		return () => window.removeEventListener('keydown', handleKeyDown);
 	}, [isFullscreenOpen, setFullscreenTarget]);
 
+	// Scroll lock follows fullscreen state; drag/spring phases lock
+	// imperatively in setMotionPhase.
 	useEffect(() => {
-		if (!isFullscreenOpen && !isDragging && !isAnimating) return;
-		const previousOverflow = document.body.style.overflow;
-		document.body.style.overflow = 'hidden';
-		return () => {
-			document.body.style.overflow = previousOverflow;
-		};
-	}, [isFullscreenOpen, isDragging, isAnimating]);
+		setMotionPhase(
+			animatingRef.current
+				? 'spring'
+				: dragRef.current
+					? 'dragging'
+					: 'idle'
+		);
+	}, [isFullscreenOpen, setMotionPhase]);
 
-	useEffect(() => cancelAnimation, [cancelAnimation]);
+	useEffect(
+		() => () => {
+			cancelAnimation();
+			if (previousBodyOverflowRef.current !== null) {
+				document.body.style.overflow = previousBodyOverflowRef.current;
+				previousBodyOverflowRef.current = null;
+			}
+		},
+		[cancelAnimation]
+	);
 
 	const travelDistance = Math.max(
 		viewport.height - MINI_PLAYER_HEIGHT - safeArea.bottom,
@@ -401,7 +516,7 @@ export function PlayerMobile() {
 			velocityY: 0,
 			maxDistance: 0
 		};
-		setIsDragging(true);
+		setMotionPhase('dragging');
 
 		try {
 			event.currentTarget.setPointerCapture(event.pointerId);
@@ -415,13 +530,22 @@ export function PlayerMobile() {
 		const drag = dragRef.current;
 		if (!drag || drag.pointerId !== event.pointerId) return;
 
-		const now = performance.now();
-		const elapsed = now - drag.lastTime;
-		if (elapsed > 0) {
-			const instantVelocity = (event.clientY - drag.lastY) / elapsed;
-			drag.velocityY = drag.velocityY * 0.3 + instantVelocity * 0.7;
-			drag.lastY = event.clientY;
-			drag.lastTime = now;
+		// Use coalesced samples when available so velocity reflects the
+		// finger's actual path at 120Hz, not just delivered events.
+		const samples =
+			typeof event.nativeEvent.getCoalescedEvents === 'function'
+				? event.nativeEvent.getCoalescedEvents()
+				: [];
+		const points = samples.length > 0 ? samples : [event.nativeEvent];
+		for (const point of points) {
+			const now = point.timeStamp || performance.now();
+			const elapsed = now - drag.lastTime;
+			if (elapsed > 0) {
+				const instantVelocity = (point.clientY - drag.lastY) / elapsed;
+				drag.velocityY = drag.velocityY * 0.3 + instantVelocity * 0.7;
+				drag.lastY = point.clientY;
+				drag.lastTime = now;
+			}
 		}
 
 		drag.maxDistance = Math.max(
@@ -445,8 +569,13 @@ export function PlayerMobile() {
 		const drag = dragRef.current;
 		if (!drag || drag.pointerId !== event.pointerId) return;
 		dragRef.current = null;
-		setIsDragging(false);
 		suppressCoverClickRef.current = drag.maxDistance >= 8;
+		// Velocity from a finger that stopped moving before release is
+		// stale; decay it so hold-then-release does not launch a flick.
+		const releaseVelocityY = decayVelocity(
+			drag.velocityY,
+			performance.now() - drag.lastTime
+		);
 
 		const wasTap =
 			!cancelled &&
@@ -468,12 +597,12 @@ export function PlayerMobile() {
 
 		const target = decideSnapTarget({
 			expansion: expansionRef.current,
-			velocityY: cancelled ? 0 : drag.velocityY,
+			velocityY: cancelled ? 0 : releaseVelocityY,
 			travelDistance
 		});
 		const initialVelocity = cancelled
 			? 0
-			: (-drag.velocityY * 1000) / travelDistance;
+			: (-releaseVelocityY * 1000) / travelDistance;
 		setFullscreenTarget(target, initialVelocity);
 	};
 
@@ -533,11 +662,7 @@ export function PlayerMobile() {
 				data-expansion={initialExpansion.toFixed(3)}
 				aria-label="Music player"
 				className={`fixed inset-x-0 bottom-0 z-50 select-none overflow-hidden rounded-t-[20px] border-t border-border bg-background text-foreground shadow-[0_-12px_32px_rgb(0_0_0/0.25)] ${
-					currentTrack
-						? isDragging
-							? 'cursor-grabbing'
-							: 'cursor-grab'
-						: ''
+					currentTrack ? 'cursor-grab' : ''
 				}`}
 				style={containerStyle}
 				onPointerDown={handlePointerDown}
@@ -579,6 +704,7 @@ export function PlayerMobile() {
 							src={currentTrack.cover}
 							alt={`${currentTrack.title} cover`}
 							draggable={false}
+							decoding="async"
 							className="h-full w-full object-cover"
 						/>
 					) : (
