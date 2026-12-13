@@ -64,8 +64,24 @@ Rather than forcing a single layout to handle all cases, the UI adapts based on 
 ### External API
 - Deezer API (track previews and metadata)  
 
+### Testing and CI
+- Vitest and React Testing Library  
+- GitHub Actions for lint, tests, and production build  
+
 ### Deployment
 - Vercel  
+
+---
+
+## 💻 Development
+
+```bash
+bun install
+bun run dev
+bun run lint
+bun run test
+bun run build
+```
 
 ---
 
@@ -82,7 +98,7 @@ Possible next steps include:
 - Improved scrubbing and waveform visualization
 - Offline support and caching improvements
 - Accessibility improvements
-- Unit and end-to-end tests
+- End-to-end tests
 
 These features were intentionally excluded from the MVP to keep the scope focused.
 
