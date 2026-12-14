@@ -1,18 +1,17 @@
 # 🎧 Waves Player
 
-**Waves Player** is a responsive music player built as a frontend-focused MVP.  
-The project is inspired by native music applications like YouTube Music and Spotify, with an emphasis on clean UI, smooth playback, and mobile-first interactions.
+**Waves Player** is a responsive music player built as a frontend-focused portfolio project. It is inspired by native music applications like YouTube Music and Spotify, with an emphasis on clean UI, smooth playback, and mobile-first interactions.
 
-This repository showcases how I approach frontend architecture, state management, and real-world browser APIs in a small but well-scoped product.
+This repository showcases how I approach frontend architecture, state management, gesture-driven UX, and real-world browser APIs in a small but well-scoped product.
 
-**Live demo:** https://waves-player-v1.vercel.app  
+**Live demo:** https://waves-player-v1.vercel.app
 **Repository:** https://github.com/a-mayorga/WavesPlayer
 
 ---
 
 ## 🧩 Overview
 
-Waves Player allows users to search and play music previews while displaying track, artist, and album information.
+Waves Player lets users search Deezer's catalog and play track previews while displaying track, artist, and album information. Deezer remains the metadata and preview provider: it keeps the demo stable and appropriately scoped for a portfolio project, rather than depending on unofficial streaming clients.
 
 The project is intentionally designed as an MVP. Rather than implementing authentication, playlists, or recommendations, the focus is on delivering a solid player experience with clean code and realistic UX decisions.
 
@@ -20,14 +19,16 @@ The project is intentionally designed as an MVP. Rather than implementing authen
 
 ## ✨ Features
 
-- Audio preview playback  
-- Track, artist, and album metadata  
-- Custom audio engine (play, pause, seek)  
-- Responsive layout with mobile-first design  
-- Animated progress bar synced with playback  
-- Album artwork rendering  
-- MediaSession API integration for lock screen and notification controls  
-- Fast client-side rendering  
+- Deezer track search, metadata, album artwork, and audio previews
+- Custom HTML5 audio engine with play/pause and progress synchronization
+- Responsive layout with a mobile-first design
+- Swipeable mobile player: drag the bottom mini-player up into fullscreen, or drag back down to collapse it
+- Shared-element album cover that morphs continuously between thumbnail and large artwork in both directions
+- Gesture snap based on drag distance and release velocity, plus tap-to-open
+- Single-tap play/pause that stays responsive during expand/collapse transitions
+- Accessible control labels, keyboard collapse with Escape, and reduced-motion support
+- Animated progress indicators synced with playback
+- Automated tests and CI for lint, tests, and the production build
 
 ---
 
@@ -35,41 +36,41 @@ The project is intentionally designed as an MVP. Rather than implementing authen
 
 The player behaves differently on mobile and desktop on purpose.
 
-On mobile, the UI prioritizes simplicity and touch interaction, similar to native music apps. On desktop, the layout provides more space for metadata and controls.
+On mobile, the mini-player and fullscreen player are one unified, gesture-driven surface. A single cover element interpolates between its compact and expanded states, while metadata and controls follow the same expansion progress. The animation is optimized for compositor-friendly transform/opacity updates so the cover does not stutter after a flick-and-release swipe.
 
-Rather than forcing a single layout to handle all cases, the UI adapts based on screen size while sharing the same underlying audio and state logic.
+On desktop, the layout provides more space for metadata and controls. Both layouts share the same underlying audio and state logic.
 
 ---
 
 ## 🛠️ Tech Stack
 
 ### Frontend
-- React  
-- TypeScript  
-- Vite  
+- React
+- TypeScript
+- Vite
 
 ### UI and Styling
-- TailwindCSS  
-- shadcn/ui  
-- Lucide React (icons)  
+- Tailwind CSS
+- shadcn/ui
+- Lucide React (icons)
 
 ### State and Data
-- Zustand for global player state  
-- TanStack React Query for data fetching and caching  
+- Zustand for global player state
+- TanStack React Query for data fetching and caching
 
 ### Audio and Browser APIs
-- HTML5 Audio API  
-- MediaSession API (system media controls and metadata)  
+- HTML5 Audio API
+- Pointer Events for drag gestures
 
 ### External API
-- Deezer API (track previews and metadata)  
+- Deezer API (track previews and metadata)
 
 ### Testing and CI
-- Vitest and React Testing Library  
-- GitHub Actions for lint, tests, and production build  
+- Vitest and React Testing Library, covering the player store, audio engine, mobile gestures/transitions, and utilities
+- GitHub Actions for lint, tests, and production build
 
 ### Deployment
-- Vercel  
+- Vercel
 
 ---
 
@@ -87,20 +88,18 @@ bun run build
 
 ## 🗺 Roadmap
 
-This project is meant to be a foundation that can evolve over time.
-
 Possible next steps include:
 
-- Fullscreen mobile player with swipe gestures
-- Shared element transitions between mini and fullscreen player
+- Progress-bar scrubbing
+- Playback queue with next/previous controls
 - Playlists and favorites
 - User authentication
-- Improved scrubbing and waveform visualization
+- Waveform visualization
 - Offline support and caching improvements
-- Accessibility improvements
+- Further accessibility improvements
 - End-to-end tests
 
-These features were intentionally excluded from the MVP to keep the scope focused.
+These features are intentionally outside the current MVP scope.
 
 ---
 
@@ -112,11 +111,11 @@ MIT License
 
 ## 👤 Author
 
-Alberto Mayorga  
-Frontend Software Engineer  
+Alberto Torres
+Frontend Software Engineer
 React, Angular, TypeScript, UI/UX
 
-GitHub: https://github.com/a-mayorga  
+GitHub: https://github.com/a-mayorga
 LinkedIn: https://linkedin.com/in/alberto-torres-m
 
 ---
