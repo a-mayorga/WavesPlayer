@@ -20,7 +20,8 @@ The project is intentionally designed as an MVP. Rather than implementing authen
 ## ✨ Features
 
 - Deezer track search, metadata, album artwork, and audio previews
-- Custom HTML5 audio engine with play/pause and progress synchronization
+- Custom HTML5 audio engine with play/pause, progress synchronization, and seeking
+- Progress-bar scrubbing with pointer drag, tap-to-seek, and keyboard slider controls in the fullscreen and desktop players
 - Responsive layout with a mobile-first design
 - Swipeable mobile player: drag the bottom mini-player up into fullscreen, or drag back down to collapse it
 - Shared-element album cover that morphs continuously between thumbnail and large artwork in both directions
@@ -90,7 +91,6 @@ bun run build
 
 Possible next steps include:
 
-- Progress-bar scrubbing
 - Playback queue with next/previous controls
 - Playlists and favorites
 - User authentication

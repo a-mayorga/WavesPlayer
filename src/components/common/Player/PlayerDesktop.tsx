@@ -9,15 +9,14 @@ import {
 
 import { PlayerProgress } from './PlayerProgress';
 import { Slider } from '@/components/ui/slider';
-import { formatTime } from '@/utils/formatTime';
 import { usePlayerStore } from '@/components/common/Player/player.store';
 
 export function PlayerDesktop() {
-	const { isPlaying, play, pause, currentTrack, currentTime, duration } =
+	const { isPlaying, play, pause, currentTrack } =
 		usePlayerStore();
 
 	return (
-		<div className="flex items-center justify-between h-20 px-8 py-2">
+		<div className="flex items-center justify-between h-24 px-8 py-2">
 			<div className="flex items-center gap-4 w-1/4 min-w-0">
 				{currentTrack ? (
 					<img
@@ -35,13 +34,15 @@ export function PlayerDesktop() {
 				</div>
 			</div>
 
-			<div className="flex flex-col items-center gap-2 w-1/2">
+			<div className="flex flex-col items-center gap-1 w-1/2">
 				<div className="flex items-center gap-4">
 					<Shuffle className="w-4 h-4 text-muted-foreground" />
 					<SkipBack className="w-5 h-5" />
 
 					<button
-						className="w-10 h-10 rounded-full bg-primary text-primary-foreground flex items-center justify-center"
+						type="button"
+						aria-label={isPlaying ? 'Pause' : 'Play'}
+						className="w-10 h-10 rounded-full bg-primary text-primary-foreground flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
 						onClick={e => {
 							e.stopPropagation();
 							if (isPlaying) {
@@ -56,11 +57,7 @@ export function PlayerDesktop() {
 					<SkipForward className="w-5 h-5" />
 				</div>
 
-				<div className="flex items-center gap-2 w-full text-xs text-muted-foreground">
-					<span>{formatTime(currentTime)}</span>
-					<PlayerProgress />
-					<span className="ml-auto">{formatTime(duration)}</span>
-				</div>
+				<PlayerProgress layout="inline" />
 			</div>
 
 			<div className="flex justify-end w-1/4">

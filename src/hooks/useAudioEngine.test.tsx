@@ -17,6 +17,7 @@ class MockAudio {
 	src = '';
 	currentTime = 0;
 	duration = 30;
+	ended = false;
 	preload = '';
 
 	play = vi.fn(() => Promise.resolve());
@@ -57,6 +58,7 @@ describe('useAudioEngine', () => {
 			currentTime: 0,
 			duration: 30,
 			progress: 0,
+			seekRequest: null,
 			isFullscreenOpen: false
 		});
 	});
@@ -131,9 +133,63 @@ describe('useAudioEngine', () => {
 
 		expect(usePlayerStore.getState()).toMatchObject({
 			isPlaying: false,
-			currentTime: 0,
-			progress: 0
+			currentTime: 30,
+			progress: 100
 		});
+	});
+
+	it('applies seek requests while preserving playing and paused state', () => {
+		renderHook(() => useAudioEngine());
+		const audio = getAudio();
+
+		act(() => {
+			usePlayerStore.getState().setTrack(track);
+		});
+		audio.play.mockClear();
+
+		act(() => {
+			usePlayerStore.setState({ duration: 30 });
+			usePlayerStore.getState().seekTo(21);
+		});
+		expect(audio.currentTime).toBe(21);
+		expect(audio.play).toHaveBeenCalled();
+		expect(usePlayerStore.getState().isPlaying).toBe(true);
+		expect(usePlayerStore.getState().seekRequest).toBeNull();
+
+		act(() => {
+			usePlayerStore.getState().pause();
+		});
+		audio.play.mockClear();
+		audio.pause.mockClear();
+
+		act(() => {
+			usePlayerStore.getState().seekTo(9);
+		});
+		expect(audio.currentTime).toBe(9);
+		expect(audio.play).not.toHaveBeenCalled();
+		expect(usePlayerStore.getState().isPlaying).toBe(false);
+	});
+
+	it('replays from the beginning when play is pressed after ending', () => {
+		renderHook(() => useAudioEngine());
+		const audio = getAudio();
+
+		act(() => {
+			usePlayerStore.getState().setTrack(track);
+		});
+		audio.currentTime = 30;
+		audio.ended = true;
+		act(() => {
+			audio.dispatch('ended');
+		});
+		audio.play.mockClear();
+
+		act(() => {
+			usePlayerStore.getState().play();
+		});
+		expect(audio.currentTime).toBe(0);
+		expect(audio.play).toHaveBeenCalledTimes(1);
+		expect(usePlayerStore.getState().currentTime).toBe(0);
 	});
 
 	it('pauses the store when the browser rejects playback', async () => {
@@ -156,6 +212,10 @@ describe('useAudioEngine', () => {
 
 		unmount();
 
+		expect(audio.removeEventListener).toHaveBeenCalledWith(
+			'loadedmetadata',
+			expect.any(Function)
+		);
 		expect(audio.removeEventListener).toHaveBeenCalledWith(
 			'timeupdate',
 			expect.any(Function)

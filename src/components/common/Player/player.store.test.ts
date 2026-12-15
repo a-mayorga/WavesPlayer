@@ -17,6 +17,7 @@ describe('usePlayerStore', () => {
 			currentTime: 0,
 			duration: 30,
 			progress: 0,
+			seekRequest: null,
 			isFullscreenOpen: false
 		});
 	});
@@ -56,6 +57,40 @@ describe('usePlayerStore', () => {
 		usePlayerStore.getState().setTime(15, 0);
 
 		expect(usePlayerStore.getState().progress).toBe(0);
+	});
+
+	it('clamps seeks, preserves playback, and stops at the exact end', () => {
+		usePlayerStore.setState({
+			currentTrack: track,
+			isPlaying: true,
+			currentTime: 6,
+			duration: 30,
+			progress: 20
+		});
+
+		usePlayerStore.getState().seekTo(21);
+		expect(usePlayerStore.getState()).toMatchObject({
+			currentTime: 21,
+			progress: 70,
+			isPlaying: true,
+			seekRequest: { time: 21 }
+		});
+
+		usePlayerStore.getState().seekTo(999);
+		expect(usePlayerStore.getState()).toMatchObject({
+			currentTime: 30,
+			progress: 100,
+			isPlaying: false,
+			seekRequest: { time: 30 }
+		});
+
+		usePlayerStore.getState().seekTo(-5);
+		expect(usePlayerStore.getState()).toMatchObject({
+			currentTime: 0,
+			progress: 0,
+			isPlaying: false,
+			seekRequest: { time: 0 }
+		});
 	});
 
 	it('opens and closes the fullscreen player', () => {
