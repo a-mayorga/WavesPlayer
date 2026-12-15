@@ -1,7 +1,9 @@
-import { ChevronDown } from 'lucide-react';
-import { useRef, type RefObject } from 'react';
+import { ChevronDown, ListMusic } from 'lucide-react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 
+import { usePlayerStore } from '@/components/common/Player/player.store';
 import { PlayerControls } from './PlayerControls';
+import { PlayerQueuePanel } from './PlayerQueue';
 
 type PlayerFullscreenProps = {
 	headerRef: RefObject<HTMLDivElement | null>;
@@ -27,6 +29,15 @@ export function PlayerFullscreen({
 	onCollapse
 }: PlayerFullscreenProps) {
 	const suppressClickUntilRef = useRef(0);
+	const [isQueueOpen, setIsQueueOpen] = useState(false);
+	const isFullscreenOpen = usePlayerStore(state => state.isFullscreenOpen);
+
+	// The queue sheet belongs to the fullscreen player; collapsing
+	// the player closes it instead of leaving it over the mini-player.
+	useEffect(() => {
+		if (!isFullscreenOpen) setIsQueueOpen(false);
+	}, [isFullscreenOpen]);
+
 	return (
 		<>
 			<div
@@ -65,6 +76,25 @@ export function PlayerFullscreen({
 					<p className="pt-3 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
 						Now playing
 					</p>
+
+					<button
+						type="button"
+						data-player-no-drag
+						aria-label={isQueueOpen ? 'Close queue' : 'Open queue'}
+						aria-expanded={isQueueOpen}
+						onPointerUp={event => {
+							if (!event.isPrimary || event.button !== 0) return;
+							suppressClickUntilRef.current = performance.now() + 500;
+							setIsQueueOpen(open => !open);
+						}}
+						onClick={() => {
+							if (performance.now() < suppressClickUntilRef.current)
+								return;
+							setIsQueueOpen(open => !open);
+						}}
+						className="absolute right-3 flex h-11 w-11 touch-manipulation items-center justify-center rounded-full text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted">
+						<ListMusic className="h-6 w-6" aria-hidden="true" />
+					</button>
 				</div>
 			</div>
 
@@ -81,6 +111,12 @@ export function PlayerFullscreen({
 				}}>
 				<PlayerControls />
 			</div>
+
+			<PlayerQueuePanel
+				variant="mobile"
+				open={isQueueOpen}
+				onClose={() => setIsQueueOpen(false)}
+			/>
 		</>
 	);
 }

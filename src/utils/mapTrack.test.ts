@@ -17,8 +17,10 @@ describe('mapDeezerToTrack', () => {
 				}
 			})
 		).toEqual({
+			id: 42,
 			title: 'Midnight City',
 			artist: 'M83',
+			album: "Hurry Up, We're Dreaming",
 			cover: 'https://example.com/cover.jpg',
 			previewUrl: 'https://example.com/preview.mp3'
 		});

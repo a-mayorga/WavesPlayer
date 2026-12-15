@@ -1,22 +1,70 @@
-import { Play, Pause } from 'lucide-react';
-import { useRef } from 'react';
+import { Pause, Play, SkipBack, SkipForward } from 'lucide-react';
+import { useRef, type ReactNode } from 'react';
 
-import { usePlayerStore } from '@/components/common/Player/player.store';
+import {
+	selectHasNext,
+	usePlayerStore
+} from '@/components/common/Player/player.store';
 import { PlayerProgress } from './PlayerProgress';
+
+type TransportButtonProps = {
+	label: string;
+	disabled?: boolean;
+	primary?: boolean;
+	onActivate: () => void;
+	children: ReactNode;
+};
+
+/**
+ * Transport buttons activate on pointer-up, not click: while the
+ * mobile sheet is still moving, the button travels away from the
+ * finger and the browser never fires click on it — the first tap
+ * appeared to do nothing (the double-tap bug). The trailing click
+ * is suppressed; keyboard activation still goes through click.
+ */
+function TransportButton({
+	label,
+	disabled = false,
+	primary = false,
+	onActivate,
+	children
+}: TransportButtonProps) {
+	const suppressClickUntilRef = useRef(0);
+
+	return (
+		<button
+			type="button"
+			aria-label={label}
+			disabled={disabled}
+			className={`flex touch-manipulation items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-default disabled:opacity-35 ${
+				primary
+					? 'h-14 w-14 bg-primary text-primary-foreground'
+					: 'h-12 w-12 [@media(hover:hover)]:hover:bg-muted'
+			}`}
+			onPointerUp={event => {
+				if (!event.isPrimary || event.button !== 0 || disabled) return;
+				event.stopPropagation();
+				suppressClickUntilRef.current = performance.now() + 500;
+				onActivate();
+			}}
+			onClick={event => {
+				event.stopPropagation();
+				if (performance.now() < suppressClickUntilRef.current) return;
+				onActivate();
+			}}>
+			{children}
+		</button>
+	);
+}
 
 export function PlayerControls() {
 	const isPlaying = usePlayerStore(state => state.isPlaying);
+	const currentTrack = usePlayerStore(state => state.currentTrack);
+	const hasNext = usePlayerStore(selectHasNext);
 	const pause = usePlayerStore(state => state.pause);
 	const play = usePlayerStore(state => state.play);
-	const suppressClickUntilRef = useRef(0);
-
-	const togglePlayback = () => {
-		if (isPlaying) {
-			pause();
-		} else {
-			play();
-		}
-	};
+	const next = usePlayerStore(state => state.next);
+	const previous = usePlayerStore(state => state.previous);
 
 	return (
 		<div>
@@ -24,32 +72,31 @@ export function PlayerControls() {
 				<PlayerProgress layout="stacked" />
 			</div>
 
-			<div className="flex justify-center">
-				<button
-					type="button"
-					aria-label={isPlaying ? 'Pause' : 'Play'}
-					className="w-14 h-14 touch-manipulation rounded-full bg-primary text-primary-foreground flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-					onPointerUp={e => {
-						// Toggle on pointer-up, not click: while the sheet
-						// is still moving, the button travels away from
-						// the finger and the browser never fires click
-						// on it — the first tap appeared to do nothing.
-						if (!e.isPrimary || e.button !== 0) return;
-						e.stopPropagation();
-						suppressClickUntilRef.current = performance.now() + 500;
-						togglePlayback();
-					}}
-					onClick={e => {
-						e.stopPropagation();
-						if (performance.now() < suppressClickUntilRef.current) return;
-						togglePlayback();
-					}}>
+			<div className="flex items-center justify-center gap-2">
+				<TransportButton
+					label="Previous track"
+					disabled={!currentTrack}
+					onActivate={previous}>
+					<SkipBack className="h-6 w-6" aria-hidden="true" />
+				</TransportButton>
+
+				<TransportButton
+					label={isPlaying ? 'Pause' : 'Play'}
+					primary
+					onActivate={() => (isPlaying ? pause() : play())}>
 					{isPlaying ? (
-						<Pause className="w-6 h-6" />
+						<Pause className="h-6 w-6" aria-hidden="true" />
 					) : (
-						<Play className="w-6 h-6" />
+						<Play className="h-6 w-6" aria-hidden="true" />
 					)}
-				</button>
+				</TransportButton>
+
+				<TransportButton
+					label="Next track"
+					disabled={!hasNext}
+					onActivate={() => next()}>
+					<SkipForward className="h-6 w-6" aria-hidden="true" />
+				</TransportButton>
 			</div>
 		</div>
 	);

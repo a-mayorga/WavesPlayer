@@ -48,7 +48,10 @@ describe('PlayerMobile', () => {
 			currentTime: 15,
 			duration: 30,
 			progress: 50,
-			isFullscreenOpen: false
+			isFullscreenOpen: false,
+			queue: [],
+			queueIndex: -1,
+			currentEntryId: null
 		});
 	});
 
@@ -276,7 +279,10 @@ describe('PlayerMobile play/pause during transitions (double-tap regression)', (
 			currentTime: 15,
 			duration: 30,
 			progress: 50,
-			isFullscreenOpen: false
+			isFullscreenOpen: false,
+			queue: [],
+			queueIndex: -1,
+			currentEntryId: null
 		});
 	});
 

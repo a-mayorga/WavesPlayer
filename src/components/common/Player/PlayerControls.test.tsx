@@ -13,7 +13,10 @@ describe('PlayerControls', () => {
 			currentTime: 15,
 			duration: 30,
 			progress: 50,
-			isFullscreenOpen: false
+			isFullscreenOpen: false,
+			queue: [],
+			queueIndex: -1,
+			currentEntryId: null
 		});
 	});
 
@@ -27,12 +30,69 @@ describe('PlayerControls', () => {
 	it('toggles playback when the control is clicked', async () => {
 		const user = userEvent.setup();
 		render(<PlayerControls />);
-		const button = screen.getByRole('button');
+		const button = screen.getByRole('button', { name: 'Play' });
 
 		await user.click(button);
 		expect(usePlayerStore.getState().isPlaying).toBe(true);
 
 		await user.click(button);
 		expect(usePlayerStore.getState().isPlaying).toBe(false);
+	});
+});
+
+describe('PlayerControls queue transport', () => {
+	const makeTrack = (id: number) => ({
+		id,
+		title: `Track ${id}`,
+		artist: `Artist ${id}`,
+		cover: `https://example.com/${id}.jpg`,
+		previewUrl: `https://example.com/${id}.mp3`
+	});
+
+	beforeEach(() => {
+		usePlayerStore.setState({
+			currentTrack: null,
+			queue: [],
+			queueIndex: -1,
+			currentEntryId: null,
+			isPlaying: false,
+			currentTime: 0,
+			duration: 30,
+			progress: 0,
+			seekRequest: null,
+			isFullscreenOpen: true
+		});
+	});
+
+	it('disables next at the end of the queue', () => {
+		usePlayerStore.getState().playQueue([makeTrack(1)], 0);
+		render(<PlayerControls />);
+
+		expect(
+			screen.getByRole('button', { name: 'Next track' })
+		).toBeDisabled();
+		expect(
+			screen.getByRole('button', { name: 'Previous track' })
+		).toBeEnabled();
+	});
+
+	it('advances and goes back with next and previous', async () => {
+		const user = userEvent.setup();
+		usePlayerStore
+			.getState()
+			.playQueue([makeTrack(1), makeTrack(2)], 0);
+		render(<PlayerControls />);
+
+		await user.click(screen.getByRole('button', { name: 'Next track' }));
+		expect(usePlayerStore.getState().queueIndex).toBe(1);
+		expect(
+			screen.getByRole('button', { name: 'Next track' })
+		).toBeDisabled();
+
+		usePlayerStore.setState({ currentTime: 1 });
+		await user.click(
+			screen.getByRole('button', { name: 'Previous track' })
+		);
+		expect(usePlayerStore.getState().queueIndex).toBe(0);
 	});
 });
