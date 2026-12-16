@@ -134,15 +134,15 @@ export function resamplePeaks(peaks: number[], count: number): number[] {
  * plain straight line. The helpers below turn peaks into that crest.
  */
 
-const MIN_CREST_POINTS = 20;
-const MAX_CREST_POINTS = 48;
+const MIN_CREST_POINTS = 32;
+const MAX_CREST_POINTS = 64;
 
 /** How many crest control points suit a container of the given width. */
 export function crestPointCountForWidth(width: number): number {
-	if (!Number.isFinite(width) || width <= 0) return 36;
+	if (!Number.isFinite(width) || width <= 0) return 48;
 	return Math.min(
 		MAX_CREST_POINTS,
-		Math.max(MIN_CREST_POINTS, Math.floor(width / 10))
+		Math.max(MIN_CREST_POINTS, Math.floor(width / 7))
 	);
 }
 
@@ -192,6 +192,13 @@ export type CrestPoint = { x: number; y: number };
  * keeps quiet passages hugging the line while loud ones rise, like the
  * liquid crest in the reference.
  */
+function crestLift(peak: number, t: number): number {
+	// Taper the very ends so the ribbon starts and finishes thin,
+	// like the reference, instead of a blunt vertical edge.
+	const taper = 0.3 + 0.7 * Math.min(1, t / 0.05, (1 - t) / 0.05);
+	return (0.08 + 0.92 * Math.pow(clamp01(peak), 1.15)) * taper;
+}
+
 export function crestPoints(
 	peaks: number[],
 	width: number,
@@ -206,11 +213,53 @@ export function crestPoints(
 	}
 	return peaks.map((peak, i) => {
 		const t = peaks.length === 1 ? 0 : i / (peaks.length - 1);
-		// Taper the very ends so the ribbon starts and finishes thin,
-		// like the reference, instead of a blunt vertical edge.
+		return {
+			x: t * width,
+			y: baseline - crestLift(peak, t) * amplitude
+		};
+	});
+}
+
+/**
+ * Animated version of the crest: the smoothed real-peak envelope is
+ * modulated by two traveling sine waves so humps visibly rise, fall,
+ * and travel along the bar while playing, like Samsung's One UI media
+ * player. `depth` blends between the static envelope (0, exactly
+ * `crestPoints`) and full flow (1), which lets pause settle gracefully
+ * instead of freezing mid-hump.
+ *
+ * Tuning: the dominant wave spans roughly 45% of the bar and passes a
+ * fixed point every ~1.6s; a shorter, faster wave (~27% of the bar,
+ * ~1.05s) keeps the motion organic rather than metronomic. The crest
+ * factor ranges about 0.36x-1.2x of the envelope, plus a small swell
+ * so quiet passages still move.
+ */
+export function flowingCrestPoints(
+	peaks: number[],
+	width: number,
+	baseline: number,
+	amplitude: number,
+	timeSeconds: number,
+	depth = 1
+): CrestPoint[] {
+	const clampedDepth = clamp01(depth);
+	if (peaks.length === 0 || clampedDepth === 0) {
+		return crestPoints(peaks, width, baseline, amplitude);
+	}
+	return peaks.map((peak, i) => {
+		const t = peaks.length === 1 ? 0 : i / (peaks.length - 1);
 		const taper = 0.3 + 0.7 * Math.min(1, t / 0.05, (1 - t) / 0.05);
-		const lift =
-			(0.08 + 0.92 * Math.pow(clamp01(peak), 1.15)) * taper;
+		const traveling =
+			(Math.sin(Math.PI * 2 * (2.2 * t - timeSeconds / 1.6)) +
+				0.45 *
+					Math.sin(
+						Math.PI * 2 * (3.7 * t - timeSeconds / 1.05) + 1.7
+					)) /
+			1.45;
+		const factor = 1 + clampedDepth * (0.78 + 0.42 * traveling - 1);
+		const swell =
+			clampedDepth * 0.07 * (0.5 + 0.5 * traveling) * taper;
+		const lift = Math.min(1, crestLift(peak, t) * factor + swell);
 		return { x: t * width, y: baseline - lift * amplitude };
 	});
 }

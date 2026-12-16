@@ -5,6 +5,7 @@ import {
 	computePeaks,
 	crestPointCountForWidth,
 	crestPoints,
+	flowingCrestPoints,
 	hashSeed,
 	MIN_PEAK,
 	resamplePeaks,
@@ -14,11 +15,11 @@ import {
 
 describe('crestPointCountForWidth', () => {
 	it('adapts crest points to container width with sane bounds', () => {
-		expect(crestPointCountForWidth(0)).toBe(36);
-		expect(crestPointCountForWidth(-10)).toBe(36);
-		expect(crestPointCountForWidth(100)).toBe(20);
-		expect(crestPointCountForWidth(350)).toBe(35);
-		expect(crestPointCountForWidth(2000)).toBe(48);
+		expect(crestPointCountForWidth(0)).toBe(48);
+		expect(crestPointCountForWidth(-10)).toBe(48);
+		expect(crestPointCountForWidth(100)).toBe(32);
+		expect(crestPointCountForWidth(350)).toBe(50);
+		expect(crestPointCountForWidth(2000)).toBe(64);
 	});
 });
 
@@ -82,6 +83,52 @@ describe('crest paths', () => {
 		}
 		// The crest never dips below the baseline.
 		for (const y of ys) expect(y).toBeLessThanOrEqual(31);
+	});
+
+	it('flows while playing: shape changes with time, envelope preserved at depth 0', () => {
+		const envelope = smoothPeaks(seededWaveform('deezer:123', 48));
+		const at = (time: number, depth = 1) =>
+			flowingCrestPoints(envelope, 100, 31, 28, time, depth);
+
+		// Deterministic for a given time, but visibly different later:
+		// humps travel instead of sitting as a static silhouette.
+		expect(at(0.4)).toEqual(at(0.4));
+		const early = at(0);
+		const later = at(0.6);
+		const maxShift = Math.max(
+			...early.map((point, i) => Math.abs(point.y - later[i].y))
+		);
+		expect(maxShift).toBeGreaterThan(2);
+
+		// Depth 0 is exactly the static envelope (pause settle target),
+		// and partial depth sits between static and full flow.
+		expect(at(0.6, 0)).toEqual(crestPoints(envelope, 100, 31, 28));
+		const partial = at(0.6, 0.5);
+		const fullShift = Math.max(
+			...partial.map(
+				(point, i) =>
+					Math.abs(point.y - crestPoints(envelope, 100, 31, 28)[i].y)
+			)
+		);
+		expect(fullShift).toBeGreaterThan(0);
+		expect(fullShift).toBeLessThan(maxShift + 2);
+
+		// At every sampled time the crest stays above the baseline,
+		// within amplitude, with monotonic x and tapered ends.
+		for (const time of [0, 0.3, 0.9, 1.7, 3.2]) {
+			const points = at(time);
+			for (let i = 0; i < points.length; i++) {
+				expect(points[i].y).toBeLessThanOrEqual(31);
+				expect(points[i].y).toBeGreaterThanOrEqual(31 - 28);
+				if (i > 0) {
+					expect(points[i].x).toBeGreaterThan(points[i - 1].x);
+				}
+			}
+			expect(points[0].y).toBeGreaterThan(31 - 28 * 0.45);
+			expect(points[points.length - 1].y).toBeGreaterThan(
+				31 - 28 * 0.45
+			);
+		}
 	});
 
 	it('is deterministic for the same track', () => {

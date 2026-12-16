@@ -7,6 +7,7 @@ import {
 	buildCrestPaths,
 	crestPointCountForWidth,
 	crestPoints,
+	flowingCrestPoints,
 	smoothPeaks
 } from '@/utils/waveform';
 import { useWaveformPeaks } from '@/hooks/useWaveformPeaks';
@@ -36,8 +37,12 @@ const AMPLITUDE = 28;
  * The crest shape comes from the real preview audio when it can be
  * decoded (Deezer's preview CDN allows cross-origin reads), heavily
  * smoothed into gentle humps, with a deterministic seeded waveform as
- * placeholder/fallback. The filled crest is clipped at the progress
- * position, so timeupdate only moves a clip-path and the thumb.
+ * placeholder/fallback. While playing, traveling sine waves modulate
+ * that envelope so the humps visibly flow along the bar, like the
+ * One UI reference recording; pausing settles back to the static
+ * envelope. The filled crest is clipped at the progress position, so
+ * timeupdate only moves a clip-path and the thumb, and the flow loop
+ * writes path `d` attributes directly without React re-renders.
  *
  * The mini-player strip intentionally stays a simple non-interactive
  * strip: it is part of the expand/collapse drag surface.
@@ -58,7 +63,28 @@ export function PlayerProgress({ layout = 'inline' }: PlayerProgressProps) {
 	const [scrubTime, setScrubTime] = useState<number | null>(null);
 	const dragRef = useRef<{ pointerId: number } | null>(null);
 	const sliderRef = useRef<HTMLDivElement | null>(null);
+	const fillPathRef = useRef<SVGPathElement | null>(null);
+	const linePathRef = useRef<SVGPathElement | null>(null);
+	// Flow animation state lives in refs: the rAF loop updates path
+	// attributes directly, so playing never re-renders React per frame.
+	const flowDepthRef = useRef(0);
+	const flowPhaseRef = useRef(0);
 	const [width, setWidth] = useState(0);
+	const [prefersReducedMotion, setPrefersReducedMotion] = useState(
+		() =>
+			typeof window !== 'undefined' &&
+			typeof window.matchMedia === 'function' &&
+			window.matchMedia('(prefers-reduced-motion: reduce)').matches
+	);
+
+	useEffect(() => {
+		if (typeof window.matchMedia !== 'function') return;
+		const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+		const onChange = (event: MediaQueryListEvent) =>
+			setPrefersReducedMotion(event.matches);
+		query.addEventListener?.('change', onChange);
+		return () => query.removeEventListener?.('change', onChange);
+	}, []);
 
 	useEffect(() => {
 		const element = sliderRef.current;
@@ -166,15 +192,90 @@ export function PlayerProgress({ layout = 'inline' }: PlayerProgressProps) {
 
 	// The baseline sits low so the crest has room to rise above it,
 	// exactly like the reference: wave above, straight line as base.
-	const { fillPath, linePath } = useMemo(() => {
-		const points = crestPoints(
-			smoothPeaks(peaks),
-			100,
-			BASELINE,
-			AMPLITUDE
-		);
-		return buildCrestPaths(points, BASELINE);
-	}, [peaks]);
+	const envelope = useMemo(() => smoothPeaks(peaks), [peaks]);
+	const { fillPath, linePath } = useMemo(
+		() =>
+			buildCrestPaths(
+				crestPoints(envelope, 100, BASELINE, AMPLITUDE),
+				BASELINE
+			),
+		[envelope]
+	);
+
+	// Flowing-crest loop: while playing, traveling waves modulate the
+	// envelope so humps visibly move along the bar. Depth eases in on
+	// play and settles back to the static envelope over ~320ms on
+	// pause. Reduced motion keeps the static crest with no loop.
+	useEffect(() => {
+		const applyPaths = (timeSeconds: number, depth: number) => {
+			const paths = buildCrestPaths(
+				flowingCrestPoints(
+					envelope,
+					100,
+					BASELINE,
+					AMPLITUDE,
+					timeSeconds,
+					depth
+				),
+				BASELINE
+			);
+			fillPathRef.current?.setAttribute('d', paths.fillPath);
+			linePathRef.current?.setAttribute('d', paths.linePath);
+		};
+
+		if (prefersReducedMotion) {
+			flowDepthRef.current = 0;
+			applyPaths(flowPhaseRef.current, 0);
+			return;
+		}
+		if (!isPlaying && flowDepthRef.current <= 0) {
+			applyPaths(flowPhaseRef.current, 0);
+			return;
+		}
+
+		let raf = 0;
+		let last = performance.now();
+		let stopped = false;
+
+		const frame = (now: number) => {
+			if (stopped) return;
+			// Clamp dt so returning from a hidden tab or a long frame
+			// never makes the wave jump.
+			const dt = Math.min(50, Math.max(0, now - last)) / 1000;
+			last = now;
+			const target = isPlaying ? 1 : 0;
+			const step = dt / 0.32;
+			flowDepthRef.current =
+				flowDepthRef.current < target
+					? Math.min(target, flowDepthRef.current + step)
+					: Math.max(target, flowDepthRef.current - step);
+			// Phase slows as depth settles, so pause eases out instead
+			// of freezing mid-hump.
+			flowPhaseRef.current += dt * (0.3 + 0.7 * flowDepthRef.current);
+			applyPaths(flowPhaseRef.current, flowDepthRef.current);
+			if (!isPlaying && flowDepthRef.current <= 0) return;
+			raf = requestAnimationFrame(frame);
+		};
+
+		const onVisibilityChange = () => {
+			if (document.hidden) {
+				cancelAnimationFrame(raf);
+			} else if (!stopped) {
+				last = performance.now();
+				raf = requestAnimationFrame(frame);
+			}
+		};
+		document.addEventListener('visibilitychange', onVisibilityChange);
+		raf = requestAnimationFrame(frame);
+		return () => {
+			stopped = true;
+			cancelAnimationFrame(raf);
+			document.removeEventListener(
+				'visibilitychange',
+				onVisibilityChange
+			);
+		};
+	}, [envelope, isPlaying, prefersReducedMotion]);
 
 	const bar = (
 		<div
@@ -243,11 +344,6 @@ export function PlayerProgress({ layout = 'inline' }: PlayerProgressProps) {
 						</linearGradient>
 					</defs>
 					<g
-						className={
-							isPlaying && !isScrubbing
-								? 'wave-crest-breathe'
-								: undefined
-						}
 						style={{
 							transformBox: 'fill-box',
 							transformOrigin: '50% 100%',
@@ -257,11 +353,13 @@ export function PlayerProgress({ layout = 'inline' }: PlayerProgressProps) {
 							transition: 'transform 180ms ease-out'
 						}}>
 						<path
+							ref={fillPathRef}
 							d={fillPath}
 							fill={`url(#waves-crest-${gradientId})`}
 							fillOpacity={0.92}
 						/>
 						<path
+							ref={linePathRef}
 							d={linePath}
 							fill="none"
 							stroke={`url(#waves-crest-${gradientId})`}

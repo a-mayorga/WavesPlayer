@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PlayerProgress } from './PlayerProgress';
 import { timeFromPointer } from '@/utils/seek';
@@ -27,6 +27,11 @@ function mockRect(element: HTMLElement) {
 }
 
 describe('PlayerProgress scrubbing', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
 	beforeEach(() => {
 		usePlayerStore.setState({
 			currentTrack: track,
@@ -176,6 +181,69 @@ describe('PlayerProgress scrubbing', () => {
 			.getByTestId('waveform-played')
 			.querySelector('g');
 		expect(crest?.style.transform).toContain('scaleY(1.14)');
+	});
+
+	it('flows the crest while playing and settles to static on pause', () => {
+		const callbacks: FrameRequestCallback[] = [];
+		vi.stubGlobal(
+			'requestAnimationFrame',
+			vi.fn((callback: FrameRequestCallback) => {
+				callbacks.push(callback);
+				return callbacks.length;
+			})
+		);
+		vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+		render(<PlayerProgress layout="stacked" />);
+		const fill = screen
+			.getByTestId('waveform-played')
+			.querySelector('path');
+		const staticPath = fill?.getAttribute('d');
+		expect(callbacks.length).toBeGreaterThan(0);
+
+		// Drive ~0.6s of frames; depth eases in and humps travel, so
+		// the path must differ from the static envelope.
+		let now = performance.now();
+		for (let i = 0; i < 12; i++) {
+			now += 50;
+			const callback = callbacks.shift();
+			expect(callback).toBeDefined();
+			act(() => callback?.(now));
+		}
+		expect(fill?.getAttribute('d')).not.toBe(staticPath);
+
+		// Pausing settles depth back to 0: exact static envelope again,
+		// and the loop stops scheduling frames.
+		act(() => usePlayerStore.setState({ isPlaying: false }));
+		for (let i = 0; i < 12 && callbacks.length > 0; i++) {
+			now += 50;
+			const callback = callbacks.shift();
+			act(() => callback?.(now));
+		}
+		expect(fill?.getAttribute('d')).toBe(staticPath);
+		expect(callbacks.length).toBe(0);
+	});
+
+	it('keeps a static crest with prefers-reduced-motion', () => {
+		const raf = vi.fn(() => 1);
+		vi.stubGlobal('requestAnimationFrame', raf);
+		vi.stubGlobal('cancelAnimationFrame', vi.fn());
+		vi.stubGlobal(
+			'matchMedia',
+			vi.fn(() => ({
+				matches: true,
+				media: '(prefers-reduced-motion: reduce)',
+				addEventListener: vi.fn(),
+				removeEventListener: vi.fn()
+			}))
+		);
+
+		render(<PlayerProgress layout="stacked" />);
+		expect(raf).not.toHaveBeenCalled();
+		const fill = screen
+			.getByTestId('waveform-played')
+			.querySelector('path');
+		expect(fill?.getAttribute('d')).toContain('C');
 	});
 
 	it('is disabled without a track or known duration', () => {

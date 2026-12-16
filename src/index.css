@@ -151,8 +151,9 @@ body,
 	--waves-to: rgb(96 165 250);
 }
 
-/* The wave crest settles in on track change, then breathes gently
-   while playing (amplitude swell anchored at the baseline). */
+/* The wave crest settles in on track change; while playing, a
+   requestAnimationFrame loop in PlayerProgress makes the crest flow
+   (traveling waves over the real-peak envelope). */
 @keyframes wave-crest-enter {
 	from {
 		opacity: 0;
@@ -168,22 +169,8 @@ body,
 	animation: wave-crest-enter 320ms ease-out both;
 }
 
-@keyframes wave-crest-breathe {
-	from {
-		transform: scaleY(1);
-	}
-	to {
-		transform: scaleY(1.07);
-	}
-}
-
-.wave-crest-breathe {
-	animation: wave-crest-breathe 2.4s ease-in-out infinite alternate;
-}
-
 @media (prefers-reduced-motion: reduce) {
-	.wave-crest-enter,
-	.wave-crest-breathe {
+	.wave-crest-enter {
 		animation: none;
 	}
 }
