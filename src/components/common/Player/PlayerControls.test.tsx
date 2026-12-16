@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { useFavoritesStore } from '@/features/favorites.store';
 import { PlayerControls } from './PlayerControls';
 import { usePlayerStore } from './player.store';
 
@@ -94,5 +95,25 @@ describe('PlayerControls queue transport', () => {
 			screen.getByRole('button', { name: 'Previous track' })
 		);
 		expect(usePlayerStore.getState().queueIndex).toBe(0);
+	});
+	it('favorites the current track from the fullscreen controls', async () => {
+		const user = userEvent.setup();
+		window.localStorage.clear();
+		useFavoritesStore.setState({ favorites: [] });
+		usePlayerStore.getState().playQueue([makeTrack(1), makeTrack(2)], 0);
+		render(<PlayerControls />);
+
+		await user.click(
+			screen.getByRole('button', { name: 'Add Track 1 to favorites' })
+		);
+		expect(useFavoritesStore.getState().isFavorite(1)).toBe(true);
+		// Favoriting does not disturb playback.
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(1);
+		expect(usePlayerStore.getState().isPlaying).toBe(true);
+
+		await user.click(
+			screen.getByRole('button', { name: 'Remove Track 1 from favorites' })
+		);
+		expect(useFavoritesStore.getState().isFavorite(1)).toBe(false);
 	});
 });

@@ -33,6 +33,8 @@ const escapeAdvancedQuery = (query: string) =>
  * - `?q=<query>&type=album`      -> /search/album
  * - `?artistId=<id>`             -> /artist/<id>/top
  * - `?albumId=<id>`              -> /album/<id>/tracks
+ * - `?trackId=<id>`              -> /track/<id> (fresh preview URL
+ *   for a locally stored favorite; preview URLs are signed)
  */
 export function buildDeezerUrl(params: QueryParams): string | null {
   const artistId = parseDeezerId(singleParam(params.artistId));
@@ -47,6 +49,11 @@ export function buildDeezerUrl(params: QueryParams): string | null {
     return albumId
       ? `${DEEZER_API_BASE}/album/${albumId}/tracks?limit=100`
       : null;
+  }
+
+  const trackId = parseDeezerId(singleParam(params.trackId));
+  if (params.trackId !== undefined) {
+    return trackId ? `${DEEZER_API_BASE}/track/${trackId}` : null;
   }
 
   const q = singleParam(params.q)?.trim();

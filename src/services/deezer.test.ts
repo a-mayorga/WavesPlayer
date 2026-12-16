@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	getAlbumTracks,
 	getArtistTopTracks,
+	getTrackById,
 	searchAlbums,
 	searchArtists,
 	searchTracks
@@ -90,5 +91,23 @@ describe('deezer service', () => {
 			'Failed to fetch from Deezer'
 		);
 		await expect(searchTracks('   ')).resolves.toEqual([]);
+	});
+	it('looks up a single track for preview refresh', async () => {
+		const fetchMock = mockFetch({
+			id: 42,
+			title: 'Midnight City',
+			preview: 'https://example.com/fresh.mp3'
+		});
+
+		const track = await getTrackById(42);
+		expect(fetchMock).toHaveBeenCalledWith(
+			'/api/deezer/search?trackId=42'
+		);
+		expect(track?.preview).toBe('https://example.com/fresh.mp3');
+	});
+
+	it('returns null when a track has no preview anymore', async () => {
+		mockFetch({ id: 42, title: 'Midnight City', preview: '' });
+		expect(await getTrackById(42)).toBeNull();
 	});
 });

@@ -44,6 +44,14 @@ describe("buildDeezerUrl allowlist", () => {
     );
   });
 
+  it("builds a single-track lookup for favorite preview refresh", () => {
+    expect(buildDeezerUrl({ trackId: "3135556" })).toBe(
+      "https://api.deezer.com/track/3135556",
+    );
+    expect(buildDeezerUrl({ trackId: "../chart" })).toBeNull();
+    expect(buildDeezerUrl({ trackId: "0" })).toBeNull();
+  });
+
   it("rejects anything outside the allowlist", () => {
     expect(buildDeezerUrl({})).toBeNull();
     expect(buildDeezerUrl({ q: "   " })).toBeNull();

@@ -2,6 +2,7 @@ import { ListMusic, Pause, Play, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
+import { FavoriteButton } from '@/components/common/FavoriteButton';
 import { usePlayerStore } from '@/components/common/Player/player.store';
 
 type PlayerQueuePanelProps = {
@@ -163,6 +164,13 @@ export function PlayerQueuePanel({
 												/>
 											)}
 										</button>
+										{entry.track.id && (
+											<FavoriteButton
+												track={entry.track}
+												className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-background"
+												iconClassName="h-4 w-4"
+											/>
+										)}
 										<button
 											type="button"
 											aria-label={`Remove ${entry.track.title} from queue`}
