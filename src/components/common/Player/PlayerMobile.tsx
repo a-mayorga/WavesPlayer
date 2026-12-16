@@ -26,9 +26,24 @@ import {
 	type MobilePlayerViewport
 } from './mobilePlayerTransition';
 import {
+	PREVIOUS_RESTART_THRESHOLD_SECONDS,
 	selectHasNext,
-	usePlayerStore
+	usePlayerStore,
+	type Track
 } from '@/components/common/Player/player.store';
+import {
+	canSwipeDirection,
+	decideSwipeAxis,
+	elasticSwipeOffset,
+	getSwipeVisual,
+	isSwipeSpringSettled,
+	MAX_SWIPE_SPRING_VELOCITY,
+	shouldCommitSwipe,
+	stepSwipeSpring,
+	swipeDirectionFromDelta,
+	type SwipeAxis,
+	type SwipeDirection
+} from './swipeTrackGesture';
 
 type DragState = {
 	pointerId: number;
@@ -37,10 +52,19 @@ type DragState = {
 	startExpansion: number;
 	startTarget: 0 | 1;
 	startTime: number;
+	lastX: number;
 	lastY: number;
 	lastTime: number;
+	velocityX: number;
 	velocityY: number;
 	maxDistance: number;
+	/** Locked gesture axis; pending until intent is clear. */
+	axis: SwipeAxis;
+};
+
+type SwipePreview = {
+	direction: SwipeDirection;
+	track: Track;
 };
 
 function getViewport(): MobilePlayerViewport {
@@ -99,6 +123,7 @@ export function PlayerMobile() {
 	const play = usePlayerStore(state => state.play);
 	const pause = usePlayerStore(state => state.pause);
 	const next = usePlayerStore(state => state.next);
+	const previous = usePlayerStore(state => state.previous);
 	const hasNext = usePlayerStore(selectHasNext);
 	const openFullscreen = usePlayerStore(state => state.openFullscreen);
 	const closeFullscreen = usePlayerStore(state => state.closeFullscreen);
@@ -111,12 +136,19 @@ export function PlayerMobile() {
 	const [initialExpansion] = useState<0 | 1>(() =>
 		isFullscreenOpen && currentTrack ? 1 : 0
 	);
+	// The incoming track shown sliding in during a horizontal swipe.
+	// Discrete state (set once per direction change), never per frame.
+	const [swipePreview, setSwipePreview] = useState<SwipePreview | null>(null);
 
 	const expansionRef = useRef<number>(initialExpansion);
 	const targetRef = useRef<0 | 1>(initialExpansion);
 	const animationFrameRef = useRef<number | null>(null);
 	const animatingRef = useRef(false);
 	const dragRef = useRef<DragState | null>(null);
+	const swipeOffsetRef = useRef(0);
+	const swipePreviewRef = useRef<SwipePreview | null>(null);
+	const swipeAnimationFrameRef = useRef<number | null>(null);
+	const finishSwipeCommitRef = useRef<(() => void) | null>(null);
 	const suppressStoreEffectRef = useRef(false);
 	const suppressCoverClickRef = useRef(false);
 	const suppressMiniClickUntilRef = useRef(0);
@@ -145,6 +177,8 @@ export function PlayerMobile() {
 	const miniNextButtonRef = useRef<HTMLButtonElement | null>(null);
 	const headerRef = useRef<HTMLDivElement | null>(null);
 	const controlsRef = useRef<HTMLDivElement | null>(null);
+	const incomingCoverRef = useRef<HTMLDivElement | null>(null);
+	const incomingMetadataRef = useRef<HTMLDivElement | null>(null);
 
 	viewportRef.current = viewport;
 	safeAreaRef.current = safeArea;
@@ -193,13 +227,17 @@ export function PlayerMobile() {
 			);
 		}
 
+		const swipeOffset = swipeOffsetRef.current;
+		const swipeVisual = getSwipeVisual(swipeOffset, vp.width);
+
 		const cover = coverRef.current;
 		if (cover) {
 			const scale = geometry.cover.size / expanded.cover.size;
 			// Cover/metadata coordinates are relative to the sheet's top
 			// edge, which is the mini-player's top edge when collapsed.
 			const top = geometry.cover.top + expansion * safe.top;
-			cover.style.transform = `translate3d(${geometry.cover.left}px, ${top}px, 0) scale(${scale})`;
+			cover.style.transform = `translate3d(${geometry.cover.left + swipeOffset}px, ${top}px, 0) scale(${scale * swipeVisual.scale}) rotate(${swipeVisual.rotationDeg}deg)`;
+			cover.style.opacity = String(swipeVisual.opacity);
 			// Border-radius writes force the cover layer to repaint its
 			// clip (and shadow) — measured as the single biggest source
 			// of dropped frames in the spring. The local radius is
@@ -224,7 +262,30 @@ export function PlayerMobile() {
 		if (metadata) {
 			const expandedTop = expanded.metadata.top + safe.top;
 			const top = geometry.metadata.top + expansion * safe.top;
-			metadata.style.transform = `translate3d(${geometry.metadata.left - 24}px, ${top - expandedTop}px, 0)`;
+			metadata.style.transform = `translate3d(${geometry.metadata.left - 24 + swipeOffset * 0.55}px, ${top - expandedTop}px, 0)`;
+			metadata.style.opacity = String(1 - swipeVisual.progress * 0.5);
+		}
+
+		// Incoming track slides in from the side opposite the swipe:
+		// swipe left (next) brings it from the right edge, and it
+		// lands exactly where the shared cover sits at rest, so the
+		// commit handoff to the real cover element is seamless.
+		const preview = swipePreviewRef.current;
+		const incomingCover = incomingCoverRef.current;
+		if (incomingCover && preview) {
+			const side = preview.direction === 'next' ? 1 : -1;
+			const x = expanded.cover.left + side * vp.width + swipeOffset;
+			const top = expanded.cover.top + safe.top;
+			incomingCover.style.transform = `translate3d(${x}px, ${top}px, 0) scale(${0.94 + swipeVisual.progress * 0.06})`;
+			incomingCover.style.opacity = String(
+				0.35 + swipeVisual.progress * 0.65
+			);
+		}
+		const incomingMetadata = incomingMetadataRef.current;
+		if (incomingMetadata && preview) {
+			const side = preview.direction === 'next' ? 1 : -1;
+			incomingMetadata.style.transform = `translate3d(${side * vp.width + swipeOffset}px, 0, 0)`;
+			incomingMetadata.style.opacity = String(swipeVisual.progress);
 		}
 		if (titleRef.current) {
 			titleRef.current.style.transform = `scale(${geometry.metadata.titleFontSize / 22})`;
@@ -334,7 +395,9 @@ export function PlayerMobile() {
 				[miniButtonRef.current, 'transform, opacity'],
 				[miniNextButtonRef.current, 'transform, opacity'],
 				[headerRef.current, 'transform, opacity'],
-				[controlsRef.current, 'transform, opacity']
+				[controlsRef.current, 'transform, opacity'],
+				[incomingCoverRef.current, 'transform, opacity'],
+				[incomingMetadataRef.current, 'transform, opacity']
 			];
 			for (const [el, willChange] of layers) {
 				if (el) el.style.willChange = moving ? willChange : '';
@@ -444,6 +507,113 @@ export function PlayerMobile() {
 		[animateTo, closeFullscreen, openFullscreen]
 	);
 
+	const applySwipeOffset = useCallback(
+		(offset: number) => {
+			swipeOffsetRef.current = offset;
+			applyExpansion(expansionRef.current);
+		},
+		[applyExpansion]
+	);
+
+	const updateSwipePreview = useCallback((preview: SwipePreview | null) => {
+		swipePreviewRef.current = preview;
+		setSwipePreview(preview);
+	}, []);
+
+	const cancelSwipeAnimation = useCallback(() => {
+		if (swipeAnimationFrameRef.current !== null) {
+			cancelAnimationFrame(swipeAnimationFrameRef.current);
+			swipeAnimationFrameRef.current = null;
+		}
+	}, []);
+
+	/**
+	 * Spring the horizontal offset to a target (0 for spring-back,
+	 * ±viewport width for a commit slide-out), writing transforms
+	 * directly to the DOM each frame like the expansion spring.
+	 */
+	const animateSwipeOffset = useCallback(
+		(target: number, initialVelocity: number, onDone: () => void) => {
+			cancelSwipeAnimation();
+			if (prefersReducedMotion()) {
+				applySwipeOffset(target);
+				onDone();
+				return;
+			}
+			let spring = {
+				position: swipeOffsetRef.current,
+				velocity: clamp(
+					initialVelocity,
+					-MAX_SWIPE_SPRING_VELOCITY,
+					MAX_SWIPE_SPRING_VELOCITY
+				)
+			};
+			let lastTime: number | null = null;
+			const tick = (now: number) => {
+				const dt = lastTime === null ? 1 / 120 : (now - lastTime) / 1000;
+				lastTime = now;
+				spring = stepSwipeSpring(spring, target, dt);
+				if (isSwipeSpringSettled(spring, target)) {
+					swipeAnimationFrameRef.current = null;
+					applySwipeOffset(target);
+					onDone();
+					return;
+				}
+				applySwipeOffset(spring.position);
+				swipeAnimationFrameRef.current = requestAnimationFrame(tick);
+			};
+			swipeAnimationFrameRef.current = requestAnimationFrame(tick);
+		},
+		[applySwipeOffset, cancelSwipeAnimation]
+	);
+
+	/**
+	 * Commit a horizontal swipe: slide the current cover out and the
+	 * incoming one in, then switch the track at the moment the
+	 * incoming cover lands where the shared cover rests, so the
+	 * handoff is seamless and the audio change has no visual hitch.
+	 * Play/pause is preserved by next()/previous() themselves.
+	 */
+	const commitSwipe = useCallback(
+		(direction: SwipeDirection, velocityX: number) => {
+			try {
+				navigator.vibrate?.(10);
+			} catch {
+				// Haptics are a progressive enhancement.
+			}
+			const width = viewportRef.current.width;
+			const finish = () => {
+				finishSwipeCommitRef.current = null;
+				if (direction === 'next') {
+					next();
+				} else {
+					previous();
+				}
+				updateSwipePreview(null);
+				applySwipeOffset(0);
+			};
+			// If a new gesture interrupts the slide-out, finalize the
+			// track change immediately instead of losing it.
+			finishSwipeCommitRef.current = finish;
+			animateSwipeOffset(
+				direction === 'next' ? -width : width,
+				velocityX * 1000,
+				finish
+			);
+		},
+		[animateSwipeOffset, applySwipeOffset, next, previous, updateSwipePreview]
+	);
+
+	const springBackSwipe = useCallback(
+		(velocityX: number) => {
+			animateSwipeOffset(0, velocityX * 1000, () => {
+				updateSwipePreview(null);
+				applySwipeOffset(0);
+			});
+		},
+		[animateSwipeOffset, applySwipeOffset, updateSwipePreview]
+	);
+
 	useEffect(() => {
 		const updateViewport = () => {
 			setViewport(getViewport());
@@ -470,7 +640,7 @@ export function PlayerMobile() {
 	// before paint so the sheet never flashes at the wrong expansion.
 	useLayoutEffect(() => {
 		applyExpansion(expansionRef.current);
-	}, [applyExpansion, viewport, safeArea, currentTrack]);
+	}, [applyExpansion, viewport, safeArea, currentTrack, swipePreview]);
 
 	useEffect(() => {
 		if (suppressStoreEffectRef.current) {
@@ -509,12 +679,13 @@ export function PlayerMobile() {
 	useEffect(
 		() => () => {
 			cancelAnimation();
+			cancelSwipeAnimation();
 			if (previousBodyOverflowRef.current !== null) {
 				document.body.style.overflow = previousBodyOverflowRef.current;
 				previousBodyOverflowRef.current = null;
 			}
 		},
-		[cancelAnimation]
+		[cancelAnimation, cancelSwipeAnimation]
 	);
 
 	const travelDistance = Math.max(
@@ -527,6 +698,18 @@ export function PlayerMobile() {
 		if (!currentTrack || !event.isPrimary || event.button !== 0) return;
 		if ((event.target as HTMLElement).closest('[data-player-no-drag]')) return;
 
+		// A swipe commit still sliding out finalizes now, so the new
+		// gesture starts from the incoming track at rest.
+		if (finishSwipeCommitRef.current) {
+			cancelSwipeAnimation();
+			finishSwipeCommitRef.current();
+		} else {
+			cancelSwipeAnimation();
+			if (swipeOffsetRef.current !== 0) {
+				updateSwipePreview(null);
+				applySwipeOffset(0);
+			}
+		}
 		cancelAnimation();
 		suppressCoverClickRef.current = false;
 		dragRef.current = {
@@ -536,10 +719,13 @@ export function PlayerMobile() {
 			startExpansion: expansionRef.current,
 			startTarget: targetRef.current,
 			startTime: performance.now(),
+			lastX: event.clientX,
 			lastY: event.clientY,
 			lastTime: performance.now(),
+			velocityX: 0,
 			velocityY: 0,
-			maxDistance: 0
+			maxDistance: 0,
+			axis: 'pending'
 		};
 		setMotionPhase('dragging');
 
@@ -549,6 +735,49 @@ export function PlayerMobile() {
 			// Pointer capture is a progressive enhancement; dragging still
 			// works while the pointer remains over the player.
 		}
+	};
+
+	/** Horizontal swipe only exists on the settled fullscreen player. */
+	const isSwipeEligible = (drag: DragState) =>
+		drag.startTarget === 1 && drag.startExpansion >= 0.9;
+
+	const handleSwipeMove = (deltaX: number) => {
+		const direction = swipeDirectionFromDelta(deltaX);
+		const state = usePlayerStore.getState();
+		const canSwipe = canSwipeDirection({
+			direction,
+			queueIndex: state.queueIndex,
+			queueLength: state.queue.length,
+			currentTime: state.currentTime,
+			restartThresholdSeconds: PREVIOUS_RESTART_THRESHOLD_SECONDS
+		});
+
+		if (canSwipe) {
+			// Previous past the restart threshold replays this track, so
+			// the incoming cover is the current one sliding back in.
+			const incoming =
+				direction === 'next'
+					? state.queue[state.queueIndex + 1]?.track
+					: state.currentTime > PREVIOUS_RESTART_THRESHOLD_SECONDS
+						? state.currentTrack
+						: state.queue[state.queueIndex - 1]?.track;
+			if (
+				incoming &&
+				(swipePreviewRef.current?.direction !== direction ||
+					swipePreviewRef.current?.track !== incoming)
+			) {
+				updateSwipePreview({ direction, track: incoming });
+			}
+		} else if (swipePreviewRef.current) {
+			updateSwipePreview(null);
+		}
+
+		const width = viewportRef.current.width;
+		applySwipeOffset(
+			canSwipe
+				? clamp(deltaX, -width, width)
+				: elasticSwipeOffset(deltaX)
+		);
 	};
 
 	const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
@@ -566,22 +795,42 @@ export function PlayerMobile() {
 			const now = point.timeStamp || performance.now();
 			const elapsed = now - drag.lastTime;
 			if (elapsed > 0) {
-				const instantVelocity = (point.clientY - drag.lastY) / elapsed;
-				drag.velocityY = drag.velocityY * 0.3 + instantVelocity * 0.7;
+				const instantVelocityX = (point.clientX - drag.lastX) / elapsed;
+				const instantVelocityY = (point.clientY - drag.lastY) / elapsed;
+				drag.velocityX = drag.velocityX * 0.3 + instantVelocityX * 0.7;
+				drag.velocityY = drag.velocityY * 0.3 + instantVelocityY * 0.7;
+				drag.lastX = point.clientX;
 				drag.lastY = point.clientY;
 				drag.lastTime = now;
 			}
 		}
 
+		const deltaX = event.clientX - drag.startX;
+		const deltaY = event.clientY - drag.startY;
 		drag.maxDistance = Math.max(
 			drag.maxDistance,
-			Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY)
+			Math.hypot(deltaX, deltaY)
 		);
+
+		// Axis lock: once intent is clear, one axis owns the gesture.
+		// Before that, neither expansion nor swipe offset moves, so a
+		// horizontal start never nudges the sheet and vice versa.
+		if (drag.axis === 'pending') {
+			drag.axis = decideSwipeAxis(deltaX, deltaY);
+			if (drag.axis === 'pending') return;
+		}
+
+		if (drag.axis === 'horizontal') {
+			// Mini-player horizontal movement is ignored cleanly; the
+			// gesture is consumed so it cannot become a tap either.
+			if (isSwipeEligible(drag)) handleSwipeMove(deltaX);
+			return;
+		}
 
 		applyExpansion(
 			getDragExpansion({
 				startExpansion: drag.startExpansion,
-				deltaY: event.clientY - drag.startY,
+				deltaY,
 				travelDistance
 			})
 		);
@@ -597,10 +846,42 @@ export function PlayerMobile() {
 		suppressCoverClickRef.current = drag.maxDistance >= 8;
 		// Velocity from a finger that stopped moving before release is
 		// stale; decay it so hold-then-release does not launch a flick.
-		const releaseVelocityY = decayVelocity(
-			drag.velocityY,
-			performance.now() - drag.lastTime
-		);
+		const velocityAge = performance.now() - drag.lastTime;
+		const releaseVelocityX = decayVelocity(drag.velocityX, velocityAge);
+		const releaseVelocityY = decayVelocity(drag.velocityY, velocityAge);
+
+		if (drag.axis === 'horizontal') {
+			if (!isSwipeEligible(drag)) {
+				animateTo(drag.startTarget);
+				return;
+			}
+			const deltaX = event.clientX - drag.startX;
+			const direction = swipeDirectionFromDelta(deltaX);
+			const state = usePlayerStore.getState();
+			const canSwipe = canSwipeDirection({
+				direction,
+				queueIndex: state.queueIndex,
+				queueLength: state.queue.length,
+				currentTime: state.currentTime,
+				restartThresholdSeconds: PREVIOUS_RESTART_THRESHOLD_SECONDS
+			});
+			if (
+				!cancelled &&
+				canSwipe &&
+				shouldCommitSwipe({
+					deltaX,
+					velocityX: releaseVelocityX,
+					viewportWidth: viewportRef.current.width
+				})
+			) {
+				commitSwipe(direction, releaseVelocityX);
+			} else {
+				springBackSwipe(cancelled ? 0 : releaseVelocityX);
+			}
+			// The sheet itself never moved; keep it settled fullscreen.
+			animateTo(1);
+			return;
+		}
 
 		const wasTap =
 			!cancelled &&
@@ -710,6 +991,40 @@ export function PlayerMobile() {
 					className="absolute inset-x-0 top-0 z-30 h-1 bg-muted">
 					<MiniProgressStrip />
 				</div>
+
+				{swipePreview && (
+					<>
+						<div
+							ref={incomingCoverRef}
+							aria-hidden="true"
+							className="pointer-events-none absolute z-[9] overflow-hidden rounded-2xl bg-muted shadow-[0_18px_40px_rgb(0_0_0/0.35)]"
+							style={coverStyle}>
+							<img
+								src={swipePreview.track.cover}
+								alt=""
+								draggable={false}
+								decoding="async"
+								className="h-full w-full object-cover"
+							/>
+						</div>
+						<div
+							ref={incomingMetadataRef}
+							aria-hidden="true"
+							className="pointer-events-none absolute z-[9] min-w-0"
+							style={metadataStyle}>
+							<p
+								className="truncate font-semibold leading-tight"
+								style={{ fontSize: 22 }}>
+								{swipePreview.track.title}
+							</p>
+							<p
+								className="truncate leading-tight text-muted-foreground"
+								style={{ fontSize: 15, marginTop: 6 }}>
+								{swipePreview.track.artist}
+							</p>
+						</div>
+					</>
+				)}
 
 				<button
 					ref={coverRef}

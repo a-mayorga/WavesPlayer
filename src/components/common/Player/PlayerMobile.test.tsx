@@ -420,3 +420,295 @@ describe('PlayerMobile play/pause during transitions (double-tap regression)', (
 		expect(usePlayerStore.getState().isFullscreenOpen).toBe(false);
 	});
 });
+
+describe('PlayerMobile horizontal swipe previous/next', () => {
+	const tracks: Track[] = [
+		{ id: 1, title: 'First Song', artist: 'Artist A', cover: 'https://example.com/1.jpg', previewUrl: 'https://example.com/1.mp3' },
+		{ id: 2, title: 'Second Song', artist: 'Artist B', cover: 'https://example.com/2.jpg', previewUrl: 'https://example.com/2.mp3' },
+		{ id: 3, title: 'Third Song', artist: 'Artist C', cover: 'https://example.com/3.jpg', previewUrl: 'https://example.com/3.mp3' }
+	];
+
+	function setupQueue(index: number, currentTime = 1, isPlaying = true) {
+		setViewport();
+		mockReducedMotion(true);
+		usePlayerStore.setState({
+			currentTrack: tracks[index],
+			isPlaying,
+			currentTime,
+			duration: 30,
+			progress: (currentTime / 30) * 100,
+			isFullscreenOpen: true,
+			queue: tracks.map((track, i) => ({ entryId: `entry-${i}`, track })),
+			queueIndex: index,
+			currentEntryId: `entry-${index}`,
+			seekRequest: null
+		});
+	}
+
+	function swipe(
+		element: Element,
+		fromX: number,
+		toX: number,
+		fromY = 300,
+		toY = 300
+	) {
+		fireEvent.pointerDown(element, {
+			pointerId: 21, isPrimary: true, button: 0, clientX: fromX, clientY: fromY
+		});
+		fireEvent.pointerMove(element, {
+			pointerId: 21, isPrimary: true, clientX: toX, clientY: toY
+		});
+		fireEvent.pointerUp(element, {
+			pointerId: 21, isPrimary: true, button: 0, clientX: toX, clientY: toY
+		});
+	}
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		document.body.style.overflow = '';
+	});
+
+	it('swipe left in fullscreen goes to the next track', () => {
+		setupQueue(0);
+		render(<PlayerMobile />);
+		const player = screen.getByTestId('mobile-player');
+
+		swipe(player, 300, 150);
+
+		expect(usePlayerStore.getState().currentTrack?.title).toBe('Second Song');
+		expect(usePlayerStore.getState().queueIndex).toBe(1);
+		expect(usePlayerStore.getState().isPlaying).toBe(true);
+		expect(usePlayerStore.getState().isFullscreenOpen).toBe(true);
+	});
+
+	it('swipe right goes to the previous track early in a song', () => {
+		setupQueue(1, 1);
+		render(<PlayerMobile />);
+
+		swipe(screen.getByTestId('mobile-player'), 90, 240);
+
+		expect(usePlayerStore.getState().currentTrack?.title).toBe('First Song');
+		expect(usePlayerStore.getState().queueIndex).toBe(0);
+	});
+
+	it('swipe right past 3s restarts the current track', () => {
+		setupQueue(1, 12);
+		render(<PlayerMobile />);
+
+		swipe(screen.getByTestId('mobile-player'), 90, 240);
+
+		const state = usePlayerStore.getState();
+		expect(state.currentTrack?.title).toBe('Second Song');
+		expect(state.queueIndex).toBe(1);
+		expect(state.currentTime).toBe(0);
+		expect(state.seekRequest?.time).toBe(0);
+	});
+
+	it('below-threshold swipe springs back without changing track', () => {
+		setupQueue(0);
+		render(<PlayerMobile />);
+		const player = screen.getByTestId('mobile-player');
+
+		swipe(player, 300, 250);
+
+		expect(usePlayerStore.getState().currentTrack?.title).toBe('First Song');
+		expect(player).toHaveAttribute('data-expansion', '1.000');
+	});
+
+	it('shows the incoming track while dragging and elastic resistance at the queue end', () => {
+		setupQueue(2);
+		render(<PlayerMobile />);
+		const player = screen.getByTestId('mobile-player');
+
+		fireEvent.pointerDown(player, {
+			pointerId: 22, isPrimary: true, button: 0, clientX: 320, clientY: 300
+		});
+		fireEvent.pointerMove(player, {
+			pointerId: 22, isPrimary: true, clientX: 140, clientY: 300
+		});
+
+		// At the last track there is no incoming preview, and the cover
+		// only travels a damped fraction of the 180px finger travel.
+		expect(screen.queryByText('Fourth Song')).not.toBeInTheDocument();
+		const cover = screen.getByAltText('Third Song cover').closest('button')!;
+		const translateX = Number(
+			/translate3d\((-?[\d.]+)px/.exec(cover.style.transform)?.[1]
+		);
+		const restingLeft = (390 - 358) / 2;
+		expect(translateX).toBeLessThan(restingLeft);
+		expect(restingLeft - translateX).toBeLessThan(72);
+
+		fireEvent.pointerUp(player, {
+			pointerId: 22, isPrimary: true, button: 0, clientX: 140, clientY: 300
+		});
+		expect(usePlayerStore.getState().currentTrack?.title).toBe('Third Song');
+		expect(usePlayerStore.getState().queueIndex).toBe(2);
+	});
+
+	it('previews the incoming cover and metadata mid-swipe', () => {
+		setupQueue(0);
+		render(<PlayerMobile />);
+		const player = screen.getByTestId('mobile-player');
+
+		fireEvent.pointerDown(player, {
+			pointerId: 23, isPrimary: true, button: 0, clientX: 320, clientY: 300
+		});
+		fireEvent.pointerMove(player, {
+			pointerId: 23, isPrimary: true, clientX: 220, clientY: 300
+		});
+
+		// Incoming title appears alongside the current one; the shared
+		// cover is still the single labelled cover element.
+		expect(screen.getAllByText('Second Song').length).toBeGreaterThan(0);
+		expect(screen.getAllByAltText('First Song cover')).toHaveLength(1);
+
+		fireEvent.pointerUp(player, {
+			pointerId: 23, isPrimary: true, button: 0, clientX: 320, clientY: 300
+		});
+	});
+
+	it('vertical drag still collapses instead of changing track', () => {
+		setupQueue(1);
+		render(<PlayerMobile />);
+		const player = screen.getByTestId('mobile-player');
+
+		// Diagonal that starts vertical: axis locks to collapse.
+		fireEvent.pointerDown(player, {
+			pointerId: 24, isPrimary: true, button: 0, clientX: 195, clientY: 240
+		});
+		fireEvent.pointerMove(player, {
+			pointerId: 24, isPrimary: true, clientX: 205, clientY: 320
+		});
+		fireEvent.pointerMove(player, {
+			pointerId: 24, isPrimary: true, clientX: 60, clientY: 640
+		});
+		fireEvent.pointerUp(player, {
+			pointerId: 24, isPrimary: true, button: 0, clientX: 60, clientY: 640
+		});
+
+		expect(usePlayerStore.getState().isFullscreenOpen).toBe(false);
+		expect(usePlayerStore.getState().currentTrack?.title).toBe('Second Song');
+	});
+
+	it('horizontal swipe on the mini-player does nothing', () => {
+		setupQueue(0);
+		usePlayerStore.setState({ isFullscreenOpen: false });
+		render(<PlayerMobile />);
+		const player = screen.getByTestId('mobile-player');
+
+		swipe(player, 320, 120, 800, 800);
+
+		expect(usePlayerStore.getState().currentTrack?.title).toBe('First Song');
+		expect(usePlayerStore.getState().isFullscreenOpen).toBe(false);
+	});
+
+	it('preserves paused state across a swipe', () => {
+		setupQueue(0, 1, false);
+		render(<PlayerMobile />);
+
+		swipe(screen.getByTestId('mobile-player'), 300, 150);
+
+		expect(usePlayerStore.getState().currentTrack?.title).toBe('Second Song');
+		expect(usePlayerStore.getState().isPlaying).toBe(false);
+	});
+
+	it('dragging on the scrubber or buttons does not swipe tracks', () => {
+		setupQueue(0);
+		const { container } = render(<PlayerMobile />);
+
+		const slider = screen.getByRole('slider');
+		swipe(slider, 320, 120, 620, 620);
+		expect(usePlayerStore.getState().currentTrack?.title).toBe('First Song');
+
+		const pauseButton = [
+			...container.querySelectorAll<HTMLButtonElement>(
+				'button[aria-label="Pause"]'
+			)
+		].find(b => b.className.includes('w-14'))!;
+		fireEvent.pointerDown(pauseButton, {
+			pointerId: 25, isPrimary: true, button: 0, clientX: 195, clientY: 700
+		});
+		fireEvent.pointerMove(pauseButton, {
+			pointerId: 25, isPrimary: true, clientX: 60, clientY: 700
+		});
+		fireEvent.pointerUp(pauseButton, {
+			pointerId: 25, isPrimary: true, button: 0, clientX: 60, clientY: 700
+		});
+		// The button toggles pause; the drag does not change the track.
+		expect(usePlayerStore.getState().isPlaying).toBe(false);
+		expect(usePlayerStore.getState().currentTrack?.title).toBe('First Song');
+	});
+
+	it('reduced motion commits instantly without slide animation', () => {
+		setupQueue(0);
+		render(<PlayerMobile />);
+
+		swipe(screen.getByTestId('mobile-player'), 300, 150);
+
+		// No frames advanced: the change already happened synchronously.
+		expect(usePlayerStore.getState().currentTrack?.title).toBe('Second Song');
+	});
+});
+
+describe('PlayerMobile swipe commit animation', () => {
+	it('slides out before switching the track when motion is allowed', () => {
+		setViewport();
+		mockReducedMotion(false);
+		const frameCallbacks = new Map<number, FrameRequestCallback>();
+		let nextFrameId = 1;
+		let frameTime = performance.now();
+		vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+			const id = nextFrameId++;
+			frameCallbacks.set(id, cb);
+			return id;
+		});
+		vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+			frameCallbacks.delete(id);
+		});
+
+		const queueTracks: Track[] = [
+			{ id: 1, title: 'First Song', artist: 'Artist A', cover: 'https://example.com/1.jpg', previewUrl: 'https://example.com/1.mp3' },
+			{ id: 2, title: 'Second Song', artist: 'Artist B', cover: 'https://example.com/2.jpg', previewUrl: 'https://example.com/2.mp3' }
+		];
+		usePlayerStore.setState({
+			currentTrack: queueTracks[0],
+			isPlaying: true,
+			currentTime: 1,
+			duration: 30,
+			progress: 3,
+			isFullscreenOpen: true,
+			queue: queueTracks.map((track, i) => ({ entryId: `entry-${i}`, track })),
+			queueIndex: 0,
+			currentEntryId: 'entry-0'
+		});
+		render(<PlayerMobile />);
+		const player = screen.getByTestId('mobile-player');
+
+		fireEvent.pointerDown(player, {
+			pointerId: 31, isPrimary: true, button: 0, clientX: 320, clientY: 300
+		});
+		fireEvent.pointerMove(player, {
+			pointerId: 31, isPrimary: true, clientX: 170, clientY: 300
+		});
+		fireEvent.pointerUp(player, {
+			pointerId: 31, isPrimary: true, button: 0, clientX: 170, clientY: 300
+		});
+
+		// The slide-out runs first; the audio switch lands with the
+		// incoming cover, not at finger release.
+		expect(usePlayerStore.getState().currentTrack?.title).toBe('First Song');
+
+		for (let i = 0; i < 180 && frameCallbacks.size > 0; i++) {
+			const pending = [...frameCallbacks.values()];
+			frameCallbacks.clear();
+			frameTime += 16.7;
+			const time = frameTime;
+			act(() => pending.forEach(cb => cb(time)));
+		}
+
+		expect(usePlayerStore.getState().currentTrack?.title).toBe('Second Song');
+		expect(usePlayerStore.getState().isPlaying).toBe(true);
+		expect(player).toHaveAttribute('data-expansion', '1.000');
+		vi.unstubAllGlobals();
+	});
+});
