@@ -21,6 +21,7 @@ import {
 	lerp,
 	MAX_SPRING_VELOCITY,
 	MINI_PLAYER_HEIGHT,
+	MOBILE_TAB_BAR_CLEARANCE,
 	rangeProgress,
 	stepSpring,
 	type MobilePlayerViewport
@@ -196,7 +197,10 @@ export function PlayerMobile() {
 		const safe = safeAreaRef.current;
 		const geometry = getMobilePlayerGeometry(expansion, vp);
 		const expanded = getMobilePlayerGeometry(1, vp);
-		const travel = Math.max(vp.height - MINI_PLAYER_HEIGHT - safe.bottom, 1);
+		const travel = Math.max(
+			vp.height - MINI_PLAYER_HEIGHT - safe.bottom - MOBILE_TAB_BAR_CLEARANCE,
+			1
+		);
 		const target = targetRef.current;
 		const dragging = (dragRef.current?.maxDistance ?? 0) >= 8;
 		const cache = interactivityRef.current;
@@ -205,6 +209,14 @@ export function PlayerMobile() {
 		if (container) {
 			container.dataset.expansion = expansion.toFixed(3);
 			container.style.transform = `translate3d(0, ${(1 - expansion) * travel}px, 0)`;
+			// The sheet is viewport-height and opaque, so clip it to
+			// the visible strip while collapsed: that floats the
+			// mini-player as a rounded card above the tab bar pill
+			// instead of covering it. The clip opens fully as the
+			// sheet expands to fullscreen.
+			const sideClip = 12 * (1 - expansion);
+			const bottomClip = (1 - expansion) * (vp.height - MINI_PLAYER_HEIGHT);
+			container.style.clipPath = `inset(0 ${sideClip}px ${bottomClip}px ${sideClip}px round 20px)`;
 		}
 
 		const backdrop = backdropRef.current;
@@ -689,7 +701,10 @@ export function PlayerMobile() {
 	);
 
 	const travelDistance = Math.max(
-		viewport.height - MINI_PLAYER_HEIGHT - safeArea.bottom,
+		viewport.height -
+			MINI_PLAYER_HEIGHT -
+			safeArea.bottom -
+			MOBILE_TAB_BAR_CLEARANCE,
 		1
 	);
 	const expandedGeometry = getMobilePlayerGeometry(1, viewport);
@@ -967,7 +982,7 @@ export function PlayerMobile() {
 				data-testid="mobile-player"
 				data-expansion={initialExpansion.toFixed(3)}
 				aria-label="Music player"
-				className={`fixed inset-x-0 bottom-0 z-50 select-none overflow-hidden rounded-t-[20px] border-t border-border bg-background text-foreground shadow-[0_-12px_32px_rgb(0_0_0/0.25)] ${
+				className={`fixed inset-x-0 bottom-0 z-50 select-none overflow-hidden rounded-[20px] border border-border bg-background text-foreground shadow-[0_-12px_32px_rgb(0_0_0/0.25)] ${
 					currentTrack ? 'cursor-grab' : ''
 				}`}
 				style={containerStyle}

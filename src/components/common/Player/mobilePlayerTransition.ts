@@ -1,5 +1,12 @@
 export const MINI_PLAYER_HEIGHT = 68;
 
+/**
+ * Vertical space reserved under the collapsed mini-player for the
+ * floating mobile tab bar: 12px bottom margin + 56px pill + 8px gap.
+ * The mini-player floats above the pill; fullscreen covers both.
+ */
+export const MOBILE_TAB_BAR_CLEARANCE = 76;
+
 export type MobilePlayerViewport = {
 	width: number;
 	height: number;

@@ -105,10 +105,11 @@ describe('PlayerMobile', () => {
 			pointerId: 2,
 			isPrimary: true,
 			clientX: 120,
-			clientY: 412
+			clientY: 450
 		});
 
-		// 388px of the 776px travel distance is exactly halfway.
+		// 350px of the 700px travel distance (viewport minus mini
+		// player and tab bar clearance) is exactly halfway.
 		expect(player).toHaveAttribute('data-expansion', '0.500');
 		expect(usePlayerStore.getState().isFullscreenOpen).toBe(false);
 
@@ -117,7 +118,7 @@ describe('PlayerMobile', () => {
 			isPrimary: true,
 			button: 0,
 			clientX: 120,
-			clientY: 412
+			clientY: 450
 		});
 		expect(usePlayerStore.getState().isFullscreenOpen).toBe(true);
 	});

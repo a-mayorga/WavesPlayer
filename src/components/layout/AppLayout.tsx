@@ -12,7 +12,7 @@ export function AppLayout() {
 		<SidebarProvider className={`${isMobile ? 'flex flex-col' : ''}`}>
 			<AppSidebar />
 			{isMobile && <Header />}
-			<main className="flex-1 overflow-y-auto bg-background pb-20">
+			<main className="flex-1 overflow-y-auto bg-background pb-44 md:pb-20">
 				<Outlet />
 			</main>
 		</SidebarProvider>

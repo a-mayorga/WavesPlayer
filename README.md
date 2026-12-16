@@ -19,7 +19,8 @@ The project is intentionally designed as an MVP. Rather than implementing authen
 
 ## ✨ Features
 
-- Deezer search with All / Tracks / Artists / Albums filters, artist top-tracks and album tracklist drill-downs, metadata, artwork, and audio previews
+- Mobile floating pill tab bar (Home / Search / Favorites): Home shows Deezer chart top tracks plus a favorites shortcut, Search keeps the All / Tracks / Artists / Albums filters with artist top-tracks and album tracklist drill-downs, and the mini-player floats above the pill
+- Deezer search with metadata, artwork, and audio previews
 - List or grid search-result views with a persisted preference; tapping any track list (search, artist top, or album) queues it for playback
 - Custom HTML5 audio engine with play/pause, progress synchronization, and seeking
 - Wave-ribbon progress scrubber (smooth crest decoded from the real preview audio that visibly flows while playing and settles on pause, seeded fallback, circular thumb, straight remainder line) with pointer drag, tap-to-seek, and keyboard slider controls in the fullscreen and desktop players
