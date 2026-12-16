@@ -19,7 +19,8 @@ The project is intentionally designed as an MVP. Rather than implementing authen
 
 ## ✨ Features
 
-- Deezer track search, metadata, album artwork, and audio previews
+- Deezer search with All / Tracks / Artists / Albums filters, artist top-tracks and album tracklist drill-downs, metadata, artwork, and audio previews
+- List or grid search-result views with a persisted preference; tapping any track list (search, artist top, or album) queues it for playback
 - Custom HTML5 audio engine with play/pause, progress synchronization, and seeking
 - Wave-ribbon progress scrubber (smooth crest decoded from the real preview audio that visibly flows while playing and settles on pause, seeded fallback, circular thumb, straight remainder line) with pointer drag, tap-to-seek, and keyboard slider controls in the fullscreen and desktop players
 - Playback queue built from search results, with next/previous controls, autoplay when a preview ends, and an "Up next" queue panel
