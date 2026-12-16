@@ -25,6 +25,7 @@ The project is intentionally designed as an MVP. Rather than implementing authen
 - Wave-ribbon progress scrubber (smooth crest decoded from the real preview audio that visibly flows while playing and settles on pause, seeded fallback, circular thumb, straight remainder line) with pointer drag, tap-to-seek, and keyboard slider controls in the fullscreen and desktop players
 - Playback queue built from search results, with next/previous controls, autoplay when a preview ends, and an "Up next" queue panel
 - Add-to-queue from search results without interrupting playback; unplayable previews are skipped automatically
+- Local favorites with heart toggles in search results (list and grid), the fullscreen and desktop players, and the queue panel; favorites persist in `localStorage` (no account or backend), play as their own queue, and stale signed preview URLs are refreshed from Deezer when the favorites view opens
 - Media Session API integration for lock screen and notification controls, including next/previous
 - Responsive layout with a mobile-first design
 - Swipeable mobile player: drag the bottom mini-player up into fullscreen, or drag back down to collapse it
@@ -97,7 +98,7 @@ bun run build
 
 Possible next steps include:
 
-- Playlists and favorites
+- Playlists
 - User authentication
 - Offline support and caching improvements
 - Further accessibility improvements

@@ -9,5 +9,6 @@ export function mapDeezerToTrack(track: DeezerTrack): Track {
     album: track.album.title,
     cover: track.album.cover_medium,
     previewUrl: track.preview,
+    duration: track.duration,
   };
 }

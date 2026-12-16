@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 
+import { FavoriteButton } from '@/components/common/FavoriteButton';
 import { PlayerProgress } from './PlayerProgress';
 import { PlayerQueuePanel } from './PlayerQueue';
 import { Slider } from '@/components/ui/slider';
@@ -47,6 +48,12 @@ export function PlayerDesktop() {
 						{currentTrack?.artist}
 					</p>
 				</div>
+				{currentTrack?.id && (
+					<FavoriteButton
+						track={currentTrack}
+						className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-foreground"
+					/>
+				)}
 			</div>
 
 			<div className="flex flex-col items-center gap-1 w-1/2">

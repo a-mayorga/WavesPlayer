@@ -1,8 +1,9 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { usePlayerStore } from '@/components/common/Player/player.store';
+import { useFavoritesStore } from './favorites.store';
 import Home from './Home';
 
 const deezerTrack = (id: number, preview = `https://example.com/${id}.mp3`) => ({
@@ -43,7 +44,12 @@ const mocks = vi.hoisted(() => ({
 	albumTracks: [] as ReturnType<typeof deezerTrack>[],
 	artistsError: false,
 	refetchArtists: vi.fn(),
-	searchTracksCalls: [] as [string, string, boolean][]
+	searchTracksCalls: [] as [string, string, boolean][],
+	getTrackById: vi.fn()
+}));
+
+vi.mock('@/services/deezer', () => ({
+	getTrackById: (id: number) => mocks.getTrackById(id)
 }));
 
 vi.mock('@/hooks/useSearchTracks', () => ({
@@ -100,6 +106,9 @@ describe('Home search views and filters', () => {
 		mocks.artistsError = false;
 		mocks.refetchArtists.mockClear();
 		mocks.searchTracksCalls = [];
+		mocks.getTrackById.mockReset();
+		mocks.getTrackById.mockResolvedValue(null);
+		useFavoritesStore.setState({ favorites: [] });
 		usePlayerStore.setState({
 			currentTrack: null,
 			queue: [],
@@ -309,5 +318,129 @@ describe('Home search views and filters', () => {
 		);
 
 		expect(mocks.refetchArtists).toHaveBeenCalledTimes(1);
+	});
+	it('favorites a track from the list without playing it', async () => {
+		const user = userEvent.setup();
+		render(<Home />);
+		await searchFor(user);
+		await screen.findByRole('button', { name: 'Play Track 1 by Artist 1' });
+
+		const heart = screen.getByRole('button', {
+			name: 'Add Track 1 to favorites'
+		});
+		expect(heart).toHaveAttribute('aria-pressed', 'false');
+		await user.click(heart);
+
+		expect(useFavoritesStore.getState().isFavorite(1)).toBe(true);
+		expect(usePlayerStore.getState().currentTrack).toBeNull();
+		expect(
+			screen.getByRole('button', { name: 'Remove Track 1 from favorites' })
+		).toHaveAttribute('aria-pressed', 'true');
+		// Count badge on the Favorites chip.
+		expect(screen.getByRole('button', { name: /Favorites/ })).toHaveTextContent(
+			'1'
+		);
+	});
+
+	it('shows the favorites empty state without a query', async () => {
+		const user = userEvent.setup();
+		render(<Home />);
+
+		await user.click(screen.getByRole('button', { name: /Favorites/ }));
+
+		expect(screen.getByText('No favorites yet')).toBeInTheDocument();
+	});
+
+	it('plays favorites as a queue and unfavorites while playing', async () => {
+		const user = userEvent.setup();
+		useFavoritesStore.getState().toggleFavorite({
+			id: 1,
+			title: 'Track 1',
+			artist: 'Artist 1',
+			album: 'Album 1',
+			cover: 'https://example.com/1.jpg',
+			previewUrl: 'https://example.com/1.mp3',
+			duration: 30
+		});
+		useFavoritesStore.getState().toggleFavorite({
+			id: 3,
+			title: 'Track 3',
+			artist: 'Artist 3',
+			album: 'Album 3',
+			cover: 'https://example.com/3.jpg',
+			previewUrl: 'https://example.com/3.mp3',
+			duration: 30
+		});
+		render(<Home />);
+
+		await user.click(screen.getByRole('button', { name: /Favorites/ }));
+		// Most recently added first.
+		await user.click(
+			await screen.findByRole('button', { name: 'Play Track 3 by Artist 3' })
+		);
+		expect(usePlayerStore.getState().queue.map(e => e.track.id)).toEqual([
+			3, 1
+		]);
+		expect(usePlayerStore.getState().isPlaying).toBe(true);
+
+		// Removing the playing track from favorites keeps playback going.
+		await user.click(
+			screen.getByRole('button', { name: 'Remove Track 3 from favorites' })
+		);
+		expect(useFavoritesStore.getState().isFavorite(3)).toBe(false);
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(3);
+		expect(usePlayerStore.getState().isPlaying).toBe(true);
+		expect(
+			screen.queryByRole('button', { name: 'Play Track 3 by Artist 3' })
+		).not.toBeInTheDocument();
+	});
+
+	it('favorites from grid cards', async () => {
+		const user = userEvent.setup();
+		render(<Home />);
+		await searchFor(user);
+		await screen.findByRole('button', { name: 'Play Track 1 by Artist 1' });
+		await user.click(screen.getByRole('button', { name: 'Grid view' }));
+
+		await user.click(
+			screen.getByRole('button', { name: 'Add Track 3 to favorites' })
+		);
+		expect(useFavoritesStore.getState().isFavorite(3)).toBe(true);
+		expect(usePlayerStore.getState().currentTrack).toBeNull();
+	});
+
+	it('refreshes stale favorite preview URLs when the view opens', async () => {
+		const user = userEvent.setup();
+		useFavoritesStore.setState({
+			favorites: [
+				{
+					id: 9,
+					title: 'Old Favorite',
+					artist: 'Artist 9',
+					cover: 'https://example.com/9.jpg',
+					previewUrl: 'https://example.com/stale.mp3',
+					addedAt: Date.now() - 7 * 24 * 60 * 60 * 1000,
+					previewRefreshedAt: Date.now() - 7 * 24 * 60 * 60 * 1000
+				}
+			]
+		});
+		mocks.getTrackById.mockResolvedValue({
+			id: 9,
+			title: 'Old Favorite',
+			preview: 'https://example.com/fresh.mp3',
+			duration: 30,
+			artist: { name: 'Artist 9' },
+			album: { title: 'Album 9', cover_medium: 'https://example.com/9.jpg' }
+		});
+		render(<Home />);
+
+		await user.click(screen.getByRole('button', { name: /Favorites/ }));
+
+		await waitFor(() =>
+			expect(useFavoritesStore.getState().favorites[0].previewUrl).toBe(
+				'https://example.com/fresh.mp3'
+			)
+		);
+		expect(mocks.getTrackById).toHaveBeenCalledWith(9);
 	});
 });

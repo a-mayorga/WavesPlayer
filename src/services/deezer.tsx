@@ -70,3 +70,20 @@ export const getAlbumTracks = async (
 		}
 	}));
 };
+
+/**
+ * Single-track lookup, used to refresh the signed preview URL of a
+ * locally stored favorite. Returns null when Deezer has no playable
+ * preview for the track anymore.
+ */
+export const getTrackById = async (
+	trackId: number
+): Promise<DeezerTrack | null> => {
+	const search = new URLSearchParams({ trackId: String(trackId) });
+	const res = await fetch(`/api/deezer/search?${search.toString()}`);
+	if (!res.ok) {
+		throw new Error('Failed to fetch from Deezer');
+	}
+	const data = await res.json();
+	return data && typeof data.id === 'number' && data.preview ? data : null;
+};

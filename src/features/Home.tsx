@@ -2,6 +2,7 @@ import {
 	ArrowLeft,
 	AudioLines,
 	Check,
+	Heart,
 	LayoutGrid,
 	List,
 	ListPlus,
@@ -9,7 +10,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { FavoriteButton } from '@/components/common/FavoriteButton';
 import { Input } from '@/components/ui/input';
+import { useFavoritesStore } from '@/features/favorites.store';
+import { getTrackById } from '@/services/deezer';
 import { Skeleton } from '@/components/ui/skeleton';
 import { mapDeezerToTrack } from '@/utils/mapTrack';
 import { usePlayerStore } from '@/components/common/Player/player.store';
@@ -29,18 +33,25 @@ import type {
 
 type ResultsView = 'list' | 'grid';
 
+/** Filter chips: the Deezer search filters plus local favorites. */
+type HomeFilter = SearchFilter | 'favorites';
+
 type DrillDown =
 	| { kind: 'artist'; artist: DeezerArtist }
 	| { kind: 'album'; album: DeezerAlbum };
 
 const VIEW_STORAGE_KEY = 'wavesplayer:search-view';
 
-const FILTERS: { value: SearchFilter; label: string }[] = [
+const FILTERS: { value: HomeFilter; label: string }[] = [
 	{ value: 'all', label: 'All' },
 	{ value: 'track', label: 'Tracks' },
 	{ value: 'artist', label: 'Artists' },
-	{ value: 'album', label: 'Albums' }
+	{ value: 'album', label: 'Albums' },
+	{ value: 'favorites', label: 'Favorites' }
 ];
+
+/** Stored preview URLs are signed; refresh favorites older than this. */
+const PREVIEW_REFRESH_AFTER_MS = 60 * 60 * 1000;
 
 const compactNumber = new Intl.NumberFormat(undefined, {
 	notation: 'compact',
@@ -63,10 +74,12 @@ const isPlayable = (track: DeezerTrack) =>
 export default function Home() {
 	const [query, setQuery] = useState('');
 	const [debouncedQuery, setDebouncedQuery] = useState('');
-	const [filter, setFilter] = useState<SearchFilter>('all');
+	const [filter, setFilter] = useState<HomeFilter>('all');
 	const [view, setView] = useState<ResultsView>(loadStoredView);
 	const [drillDown, setDrillDown] = useState<DrillDown | null>(null);
 
+	const favorites = useFavoritesStore(s => s.favorites);
+	const updatePreviewUrls = useFavoritesStore(s => s.updatePreviewUrls);
 	const playQueue = usePlayerStore(s => s.playQueue);
 	const addToQueue = usePlayerStore(s => s.addToQueue);
 	const currentTrackId = usePlayerStore(s => s.currentTrack?.id ?? null);
@@ -87,6 +100,41 @@ export default function Home() {
 		[]
 	);
 
+	// Preview URLs are signed and rotate, so a favorite stored days
+	// ago may no longer play. When the favorites view opens, refresh
+	// stale previews in the background (one lookup per stale track);
+	// failures keep the stored URL and the player's error-skip is
+	// the last resort.
+	const refreshedForRef = useRef<string>('');
+	useEffect(() => {
+		if (filter !== 'favorites' || drillDown) return;
+		const now = Date.now();
+		const stale = favorites.filter(
+			favorite =>
+				now - (favorite.previewRefreshedAt ?? favorite.addedAt) >
+				PREVIEW_REFRESH_AFTER_MS
+		);
+		const staleKey = stale.map(favorite => favorite.id).join(',');
+		if (stale.length === 0 || refreshedForRef.current === staleKey) return;
+		refreshedForRef.current = staleKey;
+		let cancelled = false;
+		Promise.allSettled(stale.map(favorite => getTrackById(favorite.id))).then(
+			results => {
+				if (cancelled) return;
+				const previews = new Map<number, string>();
+				results.forEach((result, index) => {
+					if (result.status === 'fulfilled' && result.value?.preview) {
+						previews.set(stale[index].id, result.value.preview);
+					}
+				});
+				updatePreviewUrls(previews);
+			}
+		);
+		return () => {
+			cancelled = true;
+		};
+	}, [filter, drillDown, favorites, updatePreviewUrls]);
+
 	const changeView = (nextView: ResultsView) => {
 		setView(nextView);
 		try {
@@ -96,7 +144,7 @@ export default function Home() {
 		}
 	};
 
-	const changeFilter = (nextFilter: SearchFilter) => {
+	const changeFilter = (nextFilter: HomeFilter) => {
 		setFilter(nextFilter);
 		setDrillDown(null);
 	};
@@ -128,7 +176,22 @@ export default function Home() {
 			: drillDown?.kind === 'album'
 				? albumTracksQuery.data
 				: undefined;
-	const activeTracks = drillDown ? (drillTracks ?? []) : (tracksQuery.data ?? []);
+	const favoriteTracks: DeezerTrack[] = favorites.map(favorite => ({
+		id: favorite.id,
+		title: favorite.title,
+		preview: favorite.previewUrl,
+		duration: favorite.duration ?? 0,
+		artist: { name: favorite.artist },
+		album: {
+			title: favorite.album ?? '',
+			cover_medium: favorite.cover
+		}
+	}));
+	const activeTracks = drillDown
+		? (drillTracks ?? [])
+		: filter === 'favorites'
+			? favoriteTracks
+			: (tracksQuery.data ?? []);
 	// Only tracks with a playable preview join the queue; Deezer
 	// sometimes returns results without one.
 	const playableTracks = activeTracks.filter(isPlayable);
@@ -214,6 +277,7 @@ export default function Home() {
 							{currentIndicator(track)}
 						</button>
 
+						{playable && <FavoriteButton track={mapDeezerToTrack(track)} />}
 						{playable &&
 							addButton(
 								track,
@@ -270,6 +334,16 @@ export default function Home() {
 								{track.artist.name}
 							</span>
 						</button>
+						{playable && (
+							<FavoriteButton
+								track={mapDeezerToTrack(track)}
+								className={`absolute left-3 top-3 flex h-11 w-11 items-center justify-center rounded-full bg-background/85 text-foreground shadow-sm backdrop-blur transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+									favorites.some(favorite => favorite.id === track.id)
+										? 'opacity-100'
+										: '[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100'
+								}`}
+							/>
+						)}
 						{playable &&
 							addButton(
 								track,
@@ -462,6 +536,25 @@ export default function Home() {
 			return renderTracks(activeTracks);
 		}
 
+		if (filter === 'favorites') {
+			if (activeTracks.length === 0) {
+				return (
+					<div className="space-y-3 py-10 text-center">
+						<Heart
+							className="mx-auto h-10 w-10 text-muted-foreground"
+							aria-hidden="true"
+						/>
+						<p className="text-sm font-medium">No favorites yet</p>
+						<p className="mx-auto max-w-xs text-sm text-muted-foreground">
+							Tap the heart on any song to save it here. Favorites are
+							stored on this device.
+						</p>
+					</div>
+				);
+			}
+			return renderTracks(activeTracks);
+		}
+
 		if (!debouncedQuery) {
 			return renderEmpty('Search for songs, artists, or albums to get started.');
 		}
@@ -546,9 +639,9 @@ export default function Home() {
 				}}
 			/>
 
-			<div className="flex items-center gap-2">
+			<div className="flex items-start gap-2">
 				<div
-					className="flex flex-1 gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+					className="flex flex-1 flex-wrap gap-2"
 					role="group"
 					aria-label="Filter search results">
 					{FILTERS.map(({ value, label }) => (
@@ -562,7 +655,27 @@ export default function Home() {
 									? 'bg-primary text-primary-foreground'
 									: 'bg-muted text-muted-foreground hover:text-foreground'
 							}`}>
-							{label}
+							<span className="flex items-center gap-1.5">
+								{value === 'favorites' && (
+									<Heart
+										className={`h-4 w-4 ${
+											filter === value ? 'fill-current' : ''
+										}`}
+										aria-hidden="true"
+									/>
+								)}
+								{label}
+								{value === 'favorites' && favorites.length > 0 && (
+									<span
+										className={`rounded-full px-1.5 text-xs font-semibold ${
+											filter === value
+												? 'bg-primary-foreground/20'
+												: 'bg-background text-muted-foreground'
+										}`}>
+										{favorites.length}
+									</span>
+								)}
+							</span>
 						</button>
 					))}
 				</div>

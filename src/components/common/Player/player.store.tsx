@@ -8,6 +8,8 @@ export type Track = {
   album?: string;
   cover: string;
   previewUrl: string;
+  /** Full track duration in seconds, when known (favorites). */
+  duration?: number;
 };
 
 /**

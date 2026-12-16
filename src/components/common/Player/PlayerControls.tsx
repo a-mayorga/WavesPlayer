@@ -5,6 +5,7 @@ import {
 	selectHasNext,
 	usePlayerStore
 } from '@/components/common/Player/player.store';
+import { FavoriteButton } from '@/components/common/FavoriteButton';
 import { PlayerProgress } from './PlayerProgress';
 
 type TransportButtonProps = {
@@ -72,7 +73,14 @@ export function PlayerControls() {
 				<PlayerProgress layout="stacked" />
 			</div>
 
-			<div className="flex items-center justify-center gap-2">
+			<div className="relative flex items-center justify-center gap-2">
+				{currentTrack?.id && (
+					<FavoriteButton
+						track={currentTrack}
+						className="absolute left-0 flex h-12 w-12 touch-manipulation items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted"
+						iconClassName="h-6 w-6"
+					/>
+				)}
 				<TransportButton
 					label="Previous track"
 					disabled={!currentTrack}

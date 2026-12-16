@@ -22,7 +22,8 @@ describe('mapDeezerToTrack', () => {
 			artist: 'M83',
 			album: "Hurry Up, We're Dreaming",
 			cover: 'https://example.com/cover.jpg',
-			previewUrl: 'https://example.com/preview.mp3'
+			previewUrl: 'https://example.com/preview.mp3',
+			duration: 30
 		});
 	});
 });

@@ -174,3 +174,26 @@ body,
 		animation: none;
 	}
 }
+
+/* Heart toggle pop when a track is favorited/unfavorited. */
+@keyframes favorite-pop {
+	0% {
+		transform: scale(0.6);
+	}
+	55% {
+		transform: scale(1.25);
+	}
+	100% {
+		transform: scale(1);
+	}
+}
+
+.favorite-pop {
+	animation: favorite-pop 260ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.favorite-pop {
+		animation: none;
+	}
+}
