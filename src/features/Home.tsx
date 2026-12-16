@@ -1,18 +1,84 @@
-import { Check, ListPlus } from 'lucide-react';
+import {
+	ArrowLeft,
+	AudioLines,
+	Check,
+	LayoutGrid,
+	List,
+	ListPlus,
+	Play
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
 import { mapDeezerToTrack } from '@/utils/mapTrack';
 import { usePlayerStore } from '@/components/common/Player/player.store';
-import { useSearchTracks } from '@/hooks/useSearchTracks';
+import {
+	useAlbumTracks,
+	useArtistTopTracks,
+	useSearchAlbums,
+	useSearchArtists,
+	useSearchTracks
+} from '@/hooks/useSearchTracks';
+import type {
+	DeezerAlbum,
+	DeezerArtist,
+	DeezerTrack,
+	SearchFilter
+} from '@/types/deezer.types';
+
+type ResultsView = 'list' | 'grid';
+
+type DrillDown =
+	| { kind: 'artist'; artist: DeezerArtist }
+	| { kind: 'album'; album: DeezerAlbum };
+
+const VIEW_STORAGE_KEY = 'wavesplayer:search-view';
+
+const FILTERS: { value: SearchFilter; label: string }[] = [
+	{ value: 'all', label: 'All' },
+	{ value: 'track', label: 'Tracks' },
+	{ value: 'artist', label: 'Artists' },
+	{ value: 'album', label: 'Albums' }
+];
+
+const compactNumber = new Intl.NumberFormat(undefined, {
+	notation: 'compact',
+	maximumFractionDigits: 1
+});
+
+function loadStoredView(): ResultsView {
+	try {
+		return window.localStorage.getItem(VIEW_STORAGE_KEY) === 'grid'
+			? 'grid'
+			: 'list';
+	} catch {
+		return 'list';
+	}
+}
+
+const isPlayable = (track: DeezerTrack) =>
+	!!track.preview && track.preview.trim().length > 0;
 
 export default function Home() {
 	const [query, setQuery] = useState('');
-	const { data = [], isLoading } = useSearchTracks(query);
+	const [debouncedQuery, setDebouncedQuery] = useState('');
+	const [filter, setFilter] = useState<SearchFilter>('all');
+	const [view, setView] = useState<ResultsView>(loadStoredView);
+	const [drillDown, setDrillDown] = useState<DrillDown | null>(null);
+
 	const playQueue = usePlayerStore(s => s.playQueue);
 	const addToQueue = usePlayerStore(s => s.addToQueue);
+	const currentTrackId = usePlayerStore(s => s.currentTrack?.id ?? null);
+	const isPlaying = usePlayerStore(s => s.isPlaying);
+
 	const [lastAddedId, setLastAddedId] = useState<number | null>(null);
 	const addedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+	useEffect(() => {
+		const timeout = setTimeout(() => setDebouncedQuery(query.trim()), 300);
+		return () => clearTimeout(timeout);
+	}, [query]);
 
 	useEffect(
 		() => () => {
@@ -21,9 +87,51 @@ export default function Home() {
 		[]
 	);
 
+	const changeView = (nextView: ResultsView) => {
+		setView(nextView);
+		try {
+			window.localStorage.setItem(VIEW_STORAGE_KEY, nextView);
+		} catch {
+			// View preference is a nicety; ignore storage failures.
+		}
+	};
+
+	const changeFilter = (nextFilter: SearchFilter) => {
+		setFilter(nextFilter);
+		setDrillDown(null);
+	};
+
+	const trackFilter = filter === 'track' ? 'track' : 'all';
+	const tracksQuery = useSearchTracks(
+		debouncedQuery,
+		trackFilter,
+		!drillDown && (filter === 'all' || filter === 'track')
+	);
+	const artistsQuery = useSearchArtists(
+		debouncedQuery,
+		!drillDown && filter === 'artist'
+	);
+	const albumsQuery = useSearchAlbums(
+		debouncedQuery,
+		!drillDown && filter === 'album'
+	);
+	const artistTopQuery = useArtistTopTracks(
+		drillDown?.kind === 'artist' ? drillDown.artist.id : null
+	);
+	const albumTracksQuery = useAlbumTracks(
+		drillDown?.kind === 'album' ? drillDown.album : null
+	);
+
+	const drillTracks =
+		drillDown?.kind === 'artist'
+			? artistTopQuery.data
+			: drillDown?.kind === 'album'
+				? albumTracksQuery.data
+				: undefined;
+	const activeTracks = drillDown ? (drillTracks ?? []) : (tracksQuery.data ?? []);
 	// Only tracks with a playable preview join the queue; Deezer
 	// sometimes returns results without one.
-	const playableTracks = data.filter(track => track.preview.trim().length > 0);
+	const playableTracks = activeTracks.filter(isPlayable);
 
 	const handlePlay = (trackId: number) => {
 		const startIndex = playableTracks.findIndex(track => track.id === trackId);
@@ -40,68 +148,461 @@ export default function Home() {
 		addedTimeoutRef.current = setTimeout(() => setLastAddedId(null), 1500);
 	};
 
-	return (
-		<div className="xs:px-6 md:p-6 space-y-4">
-			<Input
-				className='h-12'
-				placeholder="Search songs or artists"
-				value={query}
-				onChange={e => setQuery(e.target.value)}
-			/>
-			{isLoading && <p className="text-sm">Searching...</p>}
+	const addButton = (track: DeezerTrack, className: string) => {
+		const wasJustAdded = lastAddedId === track.id;
+		return (
+			<button
+				type="button"
+				aria-label={
+					wasJustAdded
+						? `${track.title} added to queue`
+						: `Add ${track.title} to queue`
+				}
+				onClick={() => handleAddToQueue(track.id)}
+				className={className}>
+				{wasJustAdded ? (
+					<Check className="h-5 w-5" aria-hidden="true" />
+				) : (
+					<ListPlus className="h-5 w-5" aria-hidden="true" />
+				)}
+			</button>
+		);
+	};
 
-			<ul className="space-y-2">
-				{data.map(track => {
-					const isPlayable = track.preview.trim().length > 0;
-					const wasJustAdded = lastAddedId === track.id;
-					return (
-						<li
-							key={track.id}
-							className={`flex items-center gap-1 rounded pr-1 hover:bg-muted ${
-								isPlayable ? '' : 'opacity-50'
-							}`}>
-							<button
-								type="button"
-								disabled={!isPlayable}
-								aria-label={`Play ${track.title} by ${track.artist.name}`}
-								onClick={() => handlePlay(track.id)}
-								className="flex min-w-0 flex-1 items-center gap-3 rounded p-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default">
+	const currentIndicator = (track: DeezerTrack) =>
+		currentTrackId === track.id ? (
+			<span
+				className="flex items-center gap-1 text-xs font-medium text-primary"
+				aria-label={isPlaying ? 'Now playing' : 'Current track'}>
+				<AudioLines
+					className={`h-4 w-4 ${isPlaying ? 'animate-pulse' : ''}`}
+					aria-hidden="true"
+				/>
+			</span>
+		) : null;
+
+	const renderTrackList = (tracks: DeezerTrack[]) => (
+		<ul className="space-y-2">
+			{tracks.map(track => {
+				const playable = isPlayable(track);
+				return (
+					<li
+						key={track.id}
+						className={`flex items-center gap-1 rounded pr-1 hover:bg-muted ${
+							playable ? '' : 'opacity-50'
+						}`}>
+						<button
+							type="button"
+							disabled={!playable}
+							aria-label={`Play ${track.title} by ${track.artist.name}`}
+							aria-current={currentTrackId === track.id || undefined}
+							onClick={() => handlePlay(track.id)}
+							className="flex min-w-0 flex-1 items-center gap-3 rounded p-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default">
+							<img
+								src={track.album.cover_medium}
+								alt=""
+								className="h-12 w-12 rounded"
+							/>
+							<span className="min-w-0 flex-1">
+								<span className="block truncate text-sm font-medium">
+									{track.title}
+								</span>
+								<span className="block truncate text-xs text-muted-foreground">
+									{track.artist.name}
+								</span>
+							</span>
+							{currentIndicator(track)}
+						</button>
+
+						{playable &&
+							addButton(
+								track,
+								'flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-background [@media(hover:hover)]:hover:text-foreground'
+							)}
+					</li>
+				);
+			})}
+		</ul>
+	);
+
+	const renderTrackGrid = (tracks: DeezerTrack[]) => (
+		<ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+			{tracks.map(track => {
+				const playable = isPlayable(track);
+				const isCurrent = currentTrackId === track.id;
+				return (
+					<li
+						key={track.id}
+						className={`group relative ${playable ? '' : 'opacity-50'}`}>
+						<button
+							type="button"
+							disabled={!playable}
+							aria-label={`Play ${track.title} by ${track.artist.name}`}
+							aria-current={isCurrent || undefined}
+							onClick={() => handlePlay(track.id)}
+							className="block w-full rounded-lg p-2 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default">
+							<span className="relative block overflow-hidden rounded-md">
 								<img
 									src={track.album.cover_medium}
 									alt=""
-									className="w-12 h-12 rounded"
+									className="aspect-square w-full object-cover"
 								/>
-								<span className="min-w-0">
-									<span className="block text-sm font-medium truncate">
-										{track.title}
-									</span>
-									<span className="block text-xs text-muted-foreground truncate">
-										{track.artist.name}
-									</span>
-								</span>
-							</button>
-
-							{isPlayable && (
-								<button
-									type="button"
-									aria-label={
-										wasJustAdded
-											? `${track.title} added to queue`
-											: `Add ${track.title} to queue`
-									}
-									onClick={() => handleAddToQueue(track.id)}
-									className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-background [@media(hover:hover)]:hover:text-foreground">
-									{wasJustAdded ? (
-										<Check className="h-5 w-5" aria-hidden="true" />
+								<span
+									className={`absolute inset-0 flex items-center justify-center bg-black/35 text-white transition-opacity ${
+										isCurrent
+											? 'opacity-100'
+											: 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+									}`}>
+									{isCurrent ? (
+										<AudioLines
+											className={`h-10 w-10 ${isPlaying ? 'animate-pulse' : ''}`}
+											aria-hidden="true"
+										/>
 									) : (
-										<ListPlus className="h-5 w-5" aria-hidden="true" />
+										<Play className="h-10 w-10 fill-current" aria-hidden="true" />
 									)}
-								</button>
+								</span>
+							</span>
+							<span className="mt-2 block truncate text-sm font-medium">
+								{track.title}
+							</span>
+							<span className="block truncate text-xs text-muted-foreground">
+								{track.artist.name}
+							</span>
+						</button>
+						{playable &&
+							addButton(
+								track,
+								'absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-full bg-background/85 text-foreground shadow-sm backdrop-blur transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100'
 							)}
-						</li>
-					);
-				})}
+					</li>
+				);
+			})}
+		</ul>
+	);
+
+	const renderTracks = (tracks: DeezerTrack[]) =>
+		view === 'grid' ? renderTrackGrid(tracks) : renderTrackList(tracks);
+
+	const artistSubtitle = (artist: DeezerArtist) => {
+		const parts: string[] = [];
+		if (artist.nb_fan) parts.push(`${compactNumber.format(artist.nb_fan)} fans`);
+		if (artist.nb_album)
+			parts.push(`${artist.nb_album} ${artist.nb_album === 1 ? 'album' : 'albums'}`);
+		return parts.join(' · ') || 'Artist';
+	};
+
+	const albumSubtitle = (album: DeezerAlbum) => {
+		const parts = [album.artist.name];
+		if (album.release_date) parts.push(album.release_date.slice(0, 4));
+		if (album.nb_tracks)
+			parts.push(`${album.nb_tracks} ${album.nb_tracks === 1 ? 'track' : 'tracks'}`);
+		return parts.join(' · ');
+	};
+
+	const renderArtists = (artists: DeezerArtist[]) =>
+		view === 'grid' ? (
+			<ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+				{artists.map(artist => (
+					<li key={artist.id}>
+						<button
+							type="button"
+							aria-label={`View top tracks by ${artist.name}`}
+							onClick={() => setDrillDown({ kind: 'artist', artist })}
+							className="block w-full rounded-lg p-3 text-center transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+							<img
+								src={artist.picture_medium}
+								alt=""
+								className="mx-auto aspect-square w-full max-w-36 rounded-full object-cover"
+							/>
+							<span className="mt-2 block truncate text-sm font-medium">
+								{artist.name}
+							</span>
+							<span className="block truncate text-xs text-muted-foreground">
+								{artistSubtitle(artist)}
+							</span>
+						</button>
+					</li>
+				))}
 			</ul>
+		) : (
+			<ul className="space-y-2">
+				{artists.map(artist => (
+					<li key={artist.id}>
+						<button
+							type="button"
+							aria-label={`View top tracks by ${artist.name}`}
+							onClick={() => setDrillDown({ kind: 'artist', artist })}
+							className="flex w-full items-center gap-3 rounded p-2 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+							<img
+								src={artist.picture_medium}
+								alt=""
+								className="h-12 w-12 rounded-full object-cover"
+							/>
+							<span className="min-w-0">
+								<span className="block truncate text-sm font-medium">
+									{artist.name}
+								</span>
+								<span className="block truncate text-xs text-muted-foreground">
+									{artistSubtitle(artist)}
+								</span>
+							</span>
+						</button>
+					</li>
+				))}
+			</ul>
+		);
+
+	const renderAlbums = (albums: DeezerAlbum[]) =>
+		view === 'grid' ? (
+			<ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+				{albums.map(album => (
+					<li key={album.id}>
+						<button
+							type="button"
+							aria-label={`View tracks from ${album.title} by ${album.artist.name}`}
+							onClick={() => setDrillDown({ kind: 'album', album })}
+							className="block w-full rounded-lg p-2 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+							<img
+								src={album.cover_medium}
+								alt=""
+								className="aspect-square w-full rounded-md object-cover"
+							/>
+							<span className="mt-2 block truncate text-sm font-medium">
+								{album.title}
+							</span>
+							<span className="block truncate text-xs text-muted-foreground">
+								{albumSubtitle(album)}
+							</span>
+						</button>
+					</li>
+				))}
+			</ul>
+		) : (
+			<ul className="space-y-2">
+				{albums.map(album => (
+					<li key={album.id}>
+						<button
+							type="button"
+							aria-label={`View tracks from ${album.title} by ${album.artist.name}`}
+							onClick={() => setDrillDown({ kind: 'album', album })}
+							className="flex w-full items-center gap-3 rounded p-2 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+							<img
+								src={album.cover_medium}
+								alt=""
+								className="h-12 w-12 rounded object-cover"
+							/>
+							<span className="min-w-0">
+								<span className="block truncate text-sm font-medium">
+									{album.title}
+								</span>
+								<span className="block truncate text-xs text-muted-foreground">
+									{albumSubtitle(album)}
+								</span>
+							</span>
+						</button>
+					</li>
+				))}
+			</ul>
+		);
+
+	const renderSkeletons = () =>
+		view === 'grid' ? (
+			<div
+				className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+				aria-label="Loading results">
+				{Array.from({ length: 10 }).map((_, index) => (
+					<div key={index} className="space-y-2 p-2">
+						<Skeleton className="aspect-square w-full" />
+						<Skeleton className="h-4 w-3/4" />
+						<Skeleton className="h-3 w-1/2" />
+					</div>
+				))}
+			</div>
+		) : (
+			<div className="space-y-2" aria-label="Loading results">
+				{Array.from({ length: 8 }).map((_, index) => (
+					<div key={index} className="flex items-center gap-3 p-2">
+						<Skeleton className="h-12 w-12 rounded" />
+						<div className="flex-1 space-y-2">
+							<Skeleton className="h-4 w-2/5" />
+							<Skeleton className="h-3 w-1/4" />
+						</div>
+					</div>
+				))}
+			</div>
+		);
+
+	const renderError = (retry: () => void) => (
+		<div className="space-y-3 py-8 text-center">
+			<p className="text-sm text-muted-foreground">
+				Something went wrong while searching.
+			</p>
+			<button
+				type="button"
+				onClick={retry}
+				className="rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+				Try again
+			</button>
+		</div>
+	);
+
+	const renderEmpty = (message: string) => (
+		<p className="py-8 text-center text-sm text-muted-foreground">{message}</p>
+	);
+
+	const renderResults = () => {
+		if (drillDown) {
+			const drillQuery =
+				drillDown.kind === 'artist' ? artistTopQuery : albumTracksQuery;
+			if (drillQuery.isLoading) return renderSkeletons();
+			if (drillQuery.isError) return renderError(() => drillQuery.refetch());
+			if (activeTracks.length === 0)
+				return renderEmpty('No tracks available here yet.');
+			return renderTracks(activeTracks);
+		}
+
+		if (!debouncedQuery) {
+			return renderEmpty('Search for songs, artists, or albums to get started.');
+		}
+
+		if (filter === 'artist') {
+			if (artistsQuery.isLoading) return renderSkeletons();
+			if (artistsQuery.isError)
+				return renderError(() => artistsQuery.refetch());
+			const artists = artistsQuery.data ?? [];
+			return artists.length === 0
+				? renderEmpty(`No artists found for “${debouncedQuery}”.`)
+				: renderArtists(artists);
+		}
+
+		if (filter === 'album') {
+			if (albumsQuery.isLoading) return renderSkeletons();
+			if (albumsQuery.isError) return renderError(() => albumsQuery.refetch());
+			const albums = albumsQuery.data ?? [];
+			return albums.length === 0
+				? renderEmpty(`No albums found for “${debouncedQuery}”.`)
+				: renderAlbums(albums);
+		}
+
+		if (tracksQuery.isLoading) return renderSkeletons();
+		if (tracksQuery.isError) return renderError(() => tracksQuery.refetch());
+		return activeTracks.length === 0
+			? renderEmpty(`No tracks found for “${debouncedQuery}”.`)
+			: renderTracks(activeTracks);
+	};
+
+	const drillHeader = drillDown && (
+		<div className="flex items-center gap-3">
+			<button
+				type="button"
+				aria-label="Back to search results"
+				onClick={() => setDrillDown(null)}
+				className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+				<ArrowLeft className="h-5 w-5" aria-hidden="true" />
+			</button>
+			<img
+				src={
+					drillDown.kind === 'artist'
+						? drillDown.artist.picture_medium
+						: drillDown.album.cover_medium
+				}
+				alt=""
+				className={`h-14 w-14 object-cover ${
+					drillDown.kind === 'artist' ? 'rounded-full' : 'rounded'
+				}`}
+			/>
+			<div className="min-w-0">
+				<h2 className="truncate text-lg font-semibold">
+					{drillDown.kind === 'artist'
+						? drillDown.artist.name
+						: drillDown.album.title}
+				</h2>
+				<p className="truncate text-sm text-muted-foreground">
+					{drillDown.kind === 'artist'
+						? `Top tracks · ${artistSubtitle(drillDown.artist)}`
+						: albumSubtitle(drillDown.album)}
+				</p>
+			</div>
+		</div>
+	);
+
+	const resultsKey = drillDown
+		? `drill-${drillDown.kind}-${
+				drillDown.kind === 'artist' ? drillDown.artist.id : drillDown.album.id
+			}-${view}`
+		: `${filter}-${view}`;
+
+	return (
+		<div className="xs:px-6 space-y-4 md:p-6">
+			<Input
+				className="h-12"
+				placeholder="Search songs, artists, or albums"
+				aria-label="Search songs, artists, or albums"
+				value={query}
+				onChange={e => {
+					setQuery(e.target.value);
+					setDrillDown(null);
+				}}
+			/>
+
+			<div className="flex items-center gap-2">
+				<div
+					className="flex flex-1 gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+					role="group"
+					aria-label="Filter search results">
+					{FILTERS.map(({ value, label }) => (
+						<button
+							key={value}
+							type="button"
+							aria-pressed={filter === value}
+							onClick={() => changeFilter(value)}
+							className={`shrink-0 rounded-full px-3 py-2 text-sm sm:px-4 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+								filter === value
+									? 'bg-primary text-primary-foreground'
+									: 'bg-muted text-muted-foreground hover:text-foreground'
+							}`}>
+							{label}
+						</button>
+					))}
+				</div>
+
+				<div
+					className="flex shrink-0 rounded-full bg-muted p-1"
+					role="group"
+					aria-label="Results view">
+					<button
+						type="button"
+						aria-label="List view"
+						aria-pressed={view === 'list'}
+						onClick={() => changeView('list')}
+						className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+							view === 'list'
+								? 'bg-background text-foreground shadow-sm'
+								: 'text-muted-foreground hover:text-foreground'
+						}`}>
+						<List className="h-4 w-4" aria-hidden="true" />
+					</button>
+					<button
+						type="button"
+						aria-label="Grid view"
+						aria-pressed={view === 'grid'}
+						onClick={() => changeView('grid')}
+						className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+							view === 'grid'
+								? 'bg-background text-foreground shadow-sm'
+								: 'text-muted-foreground hover:text-foreground'
+						}`}>
+						<LayoutGrid className="h-4 w-4" aria-hidden="true" />
+					</button>
+				</div>
+			</div>
+
+			{drillHeader}
+
+			<div key={resultsKey} className="animate-in fade-in-0 duration-200">
+				{renderResults()}
+			</div>
 		</div>
 	);
 }
