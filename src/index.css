@@ -134,42 +134,56 @@ body,
 }
 
 /* Waves identity gradient: violet to blue, matching the fullscreen
-   player's ambient glow. Used by the waveform scrubber's played bars
-   and the mini-player progress strip. */
+   player's ambient glow. Used by the wave-ribbon scrubber's played
+   crest and thumb, and the mini-player progress strip. */
 :root {
+	--waves-from: rgb(139 92 246);
+	--waves-to: rgb(59 130 246);
 	--waves-gradient: linear-gradient(
 		90deg,
-		rgb(139 92 246),
-		rgb(59 130 246)
+		var(--waves-from),
+		var(--waves-to)
 	);
 }
 
 .dark {
-	--waves-gradient: linear-gradient(
-		90deg,
-		rgb(167 139 250),
-		rgb(96 165 250)
-	);
+	--waves-from: rgb(167 139 250);
+	--waves-to: rgb(96 165 250);
 }
 
-/* Waveform bars grow in with a small stagger on track change. The
-   per-bar target height arrives via --bar-height; animation-delay is
-   set inline per bar. */
-@keyframes waveform-bar-grow {
+/* The wave crest settles in on track change, then breathes gently
+   while playing (amplitude swell anchored at the baseline). */
+@keyframes wave-crest-enter {
 	from {
-		height: 3px;
+		opacity: 0;
+		transform: translateY(3px);
 	}
 	to {
-		height: var(--bar-height, 3px);
+		opacity: 1;
+		transform: translateY(0);
 	}
 }
 
-.waveform-bar {
-	animation: waveform-bar-grow 320ms ease-out both;
+.wave-crest-enter {
+	animation: wave-crest-enter 320ms ease-out both;
+}
+
+@keyframes wave-crest-breathe {
+	from {
+		transform: scaleY(1);
+	}
+	to {
+		transform: scaleY(1.07);
+	}
+}
+
+.wave-crest-breathe {
+	animation: wave-crest-breathe 2.4s ease-in-out infinite alternate;
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.waveform-bar {
+	.wave-crest-enter,
+	.wave-crest-breathe {
 		animation: none;
 	}
 }

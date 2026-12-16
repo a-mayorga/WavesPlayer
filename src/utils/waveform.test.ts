@@ -1,21 +1,101 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-	barCountForWidth,
+	buildCrestPaths,
 	computePeaks,
+	crestPointCountForWidth,
+	crestPoints,
 	hashSeed,
 	MIN_PEAK,
 	resamplePeaks,
-	seededWaveform
+	seededWaveform,
+	smoothPeaks
 } from './waveform';
 
-describe('barCountForWidth', () => {
-	it('adapts bar count to container width with sane bounds', () => {
-		expect(barCountForWidth(0)).toBe(64);
-		expect(barCountForWidth(-10)).toBe(64);
-		expect(barCountForWidth(100)).toBe(24);
-		expect(barCountForWidth(350)).toBe(70);
-		expect(barCountForWidth(2000)).toBe(180);
+describe('crestPointCountForWidth', () => {
+	it('adapts crest points to container width with sane bounds', () => {
+		expect(crestPointCountForWidth(0)).toBe(36);
+		expect(crestPointCountForWidth(-10)).toBe(36);
+		expect(crestPointCountForWidth(100)).toBe(20);
+		expect(crestPointCountForWidth(350)).toBe(35);
+		expect(crestPointCountForWidth(2000)).toBe(48);
+	});
+});
+
+describe('smoothPeaks', () => {
+	it('flattens spiky peaks into gentle humps', () => {
+		const spiky = [0.1, 1, 0.1, 1, 0.1, 1, 0.1, 1, 0.1, 1, 0.1];
+		const smoothed = smoothPeaks(spiky);
+		expect(smoothed).toHaveLength(spiky.length);
+		const jumps = smoothed
+			.slice(1)
+			.map((value, i) => Math.abs(value - smoothed[i]));
+		expect(Math.max(...jumps)).toBeLessThan(0.35);
+		for (const peak of smoothed) {
+			expect(peak).toBeGreaterThanOrEqual(0);
+			expect(peak).toBeLessThanOrEqual(1);
+		}
+	});
+
+	it('preserves the loudest peak and handles empty input', () => {
+		const peaks = [0.2, 0.4, 1, 0.4, 0.2];
+		expect(Math.max(...smoothPeaks(peaks))).toBeCloseTo(1);
+		expect(smoothPeaks([])).toEqual([]);
+	});
+});
+
+describe('crest paths', () => {
+	it('maps peaks above the baseline with monotonic x', () => {
+		const points = crestPoints([0.2, 1, 0.5, 0.9], 100, 31, 26);
+		const xs = points.map(point => point.x);
+		expect(xs[0]).toBe(0);
+		expect(xs[1]).toBeCloseTo(100 / 3);
+		expect(xs[2]).toBeCloseTo(200 / 3);
+		expect(xs[3]).toBe(100);
+		for (const point of points) {
+			expect(point.y).toBeLessThanOrEqual(31);
+			expect(point.y).toBeGreaterThanOrEqual(31 - 26);
+		}
+		// The loudest peak rises highest.
+		expect(points[1].y).toBe(Math.min(...points.map(p => p.y)));
+	});
+
+	it('builds a smooth filled silhouette that starts and ends on the baseline', () => {
+		const points = crestPoints(
+			smoothPeaks(seededWaveform('deezer:123', 36)),
+			100,
+			31,
+			26
+		);
+		const { fillPath, linePath } = buildCrestPaths(points, 31);
+
+		expect(fillPath.startsWith('M 0 31')).toBe(true);
+		expect(fillPath.endsWith('L 100 31 Z')).toBe(true);
+		expect(linePath).toContain('C');
+		// Every x coordinate in the outline is non-decreasing, so the
+		// crest never folds back on itself.
+		const coords = linePath.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+		const xs = coords.filter((_, i) => i % 2 === 0);
+		const ys = coords.filter((_, i) => i % 2 === 1);
+		for (let i = 1; i < xs.length; i++) {
+			expect(xs[i]).toBeGreaterThanOrEqual(xs[i - 1]);
+		}
+		// The crest never dips below the baseline.
+		for (const y of ys) expect(y).toBeLessThanOrEqual(31);
+	});
+
+	it('is deterministic for the same track', () => {
+		const build = () =>
+			buildCrestPaths(
+				crestPoints(
+					smoothPeaks(seededWaveform('deezer:123', 36)),
+					100,
+					31,
+					26
+				),
+				31
+			);
+		expect(build()).toEqual(build());
 	});
 });
 

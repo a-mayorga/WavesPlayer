@@ -138,18 +138,25 @@ describe('PlayerProgress scrubbing', () => {
 		expect(usePlayerStore.getState().currentTime).toBe(0);
 	});
 
-	it('renders waveform bars with the played portion clipped to progress', () => {
+	it('renders a wave crest clipped to progress over a straight remainder line', () => {
 		render(<PlayerProgress layout="stacked" />);
 
 		const remaining = screen.getByTestId('waveform-remaining');
 		const played = screen.getByTestId('waveform-played');
-		expect(remaining.children.length).toBeGreaterThan(20);
-		expect(played.children.length).toBe(remaining.children.length);
+		const thumb = screen.getByTestId('waveform-thumb');
+		// Remainder is a plain straight line, not bars.
+		expect(remaining.children.length).toBe(0);
+		// Played portion is an SVG crest silhouette with smooth curves.
+		const paths = played.querySelectorAll('path');
+		expect(paths.length).toBe(2);
+		expect(paths[0].getAttribute('d')).toContain('C');
+		expect(paths[0].getAttribute('d')).toContain('Z');
 		// currentTime 6 of 30s = 20% played.
-		expect(played.style.clipPath).toContain('80%');
+		expect((played as HTMLElement).style.clipPath).toContain('80%');
+		expect(thumb.style.left).toBe('20%');
 	});
 
-	it('emphasizes bars near the playhead while scrubbing', () => {
+	it('emphasizes the crest and thumb while scrubbing', () => {
 		render(<PlayerProgress layout="stacked" />);
 		const slider = screen.getByRole('slider', { name: 'Seek' });
 		mockRect(slider);
@@ -161,16 +168,14 @@ describe('PlayerProgress scrubbing', () => {
 			clientX: 250
 		});
 
-		const played = screen.getByTestId('waveform-played');
-		const transforms = Array.from(played.children).map(
-			child => (child as HTMLElement).style.transform
-		);
-		expect(
-			transforms.some(transform => {
-				const match = /scaleY\(([\d.]+)\)/.exec(transform);
-				return match ? Number(match[1]) > 1.1 : false;
-			})
-		).toBe(true);
+		const thumb = screen.getByTestId('waveform-thumb');
+		// Scrub preview at 15s of 30s = 50%, thumb scaled up.
+		expect(thumb.style.left).toBe('50%');
+		expect(thumb.style.transform).toContain('scale(1.3)');
+		const crest = screen
+			.getByTestId('waveform-played')
+			.querySelector('g');
+		expect(crest?.style.transform).toContain('scaleY(1.14)');
 	});
 
 	it('is disabled without a track or known duration', () => {
