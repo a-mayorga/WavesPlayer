@@ -42,6 +42,14 @@ export function PlayerQueuePanel({
 	const jumpTo = usePlayerStore(state => state.jumpTo);
 	const removeFromQueue = usePlayerStore(state => state.removeFromQueue);
 	const currentRowRef = useRef<HTMLLIElement | null>(null);
+	const openedAtRef = useRef(0);
+	const wasOpenRef = useRef(false);
+	if (open && !wasOpenRef.current) {
+		// Stamp during render, before the trailing click of the
+		// opening tap can reach the backdrop.
+		openedAtRef.current = performance.now();
+	}
+	wasOpenRef.current = open;
 
 	useEffect(() => {
 		if (!open) return;
@@ -64,10 +72,19 @@ export function PlayerQueuePanel({
 		<>
 			<div
 				aria-hidden="true"
+				data-testid="queue-backdrop"
 				className={`fixed inset-0 z-[60] ${
 					variant === 'mobile' ? 'bg-black/45' : 'bg-transparent'
 				}`}
-				onClick={onClose}
+				onClick={() => {
+					// The mobile toggle opens this panel on pointer-up,
+					// so the backdrop mounts under the finger and the
+					// trailing click of that same tap lands here.
+					// Ignore clicks in the first moments after opening
+					// or the panel closes itself instantly.
+					if (performance.now() - openedAtRef.current < 400) return;
+					onClose();
+				}}
 			/>
 			<section
 				role="dialog"
