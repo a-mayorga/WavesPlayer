@@ -83,7 +83,7 @@ export default function Home() {
 	const [filter, setFilter] = useState<HomeFilter>('all');
 	const [view, setView] = useState<ResultsView>(loadStoredView);
 	const [drillDown, setDrillDown] = useState<DrillDown | null>(null);
-	// Mobile gets Home/Search/Favorites tabs (floating pill tab bar);
+	// Mobile gets Home/Search/Favorites tabs (bottom-attached tab bar);
 	// desktop keeps the single search view with the Favorites chip.
 	// Tab state is session-only; search state lives here so switching
 	// tabs preserves the query and results.
@@ -820,7 +820,6 @@ export default function Home() {
 						setTab(nextTab);
 						setDrillDown(null);
 					}}
-					favoritesCount={favorites.length}
 				/>
 			</div>
 		);

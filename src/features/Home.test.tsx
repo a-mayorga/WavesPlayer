@@ -483,6 +483,14 @@ describe('Home search views and filters', () => {
 
 			const homeTab = await screen.findByRole('tab', { name: 'Home' });
 			expect(homeTab).toHaveAttribute('aria-selected', 'true');
+			// Bottom-attached bar (not floating): flush to the edge with
+			// a 1px top divider, vertical icon-over-label tabs.
+			const tabBar = screen.getByTestId('mobile-tab-bar');
+			expect(tabBar.className).toContain('inset-x-0');
+			expect(tabBar.className).toContain('bottom-0');
+			expect(tabBar.className).toContain('border-t');
+			expect(tabBar.className).not.toContain('rounded-full');
+			expect(homeTab.className).toContain('flex-col');
 			expect(screen.getByText('Top tracks')).toBeInTheDocument();
 			expect(screen.getByText('Your favorites')).toBeInTheDocument();
 
@@ -535,9 +543,12 @@ describe('Home search views and filters', () => {
 			});
 			render(<Home />);
 
-			await user.click(
-				await screen.findByRole('tab', { name: /Favorites/ })
-			);
+			const favoritesTab = await screen.findByRole('tab', {
+				name: 'Favorites'
+			});
+			// No count badge on the tab, even with a favorite saved.
+			expect(favoritesTab.textContent).toBe('Favorites');
+			await user.click(favoritesTab);
 			await user.click(
 				screen.getByRole('button', { name: 'Play Track 1 by Artist 1' })
 			);

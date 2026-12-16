@@ -210,13 +210,12 @@ export function PlayerMobile() {
 			container.dataset.expansion = expansion.toFixed(3);
 			container.style.transform = `translate3d(0, ${(1 - expansion) * travel}px, 0)`;
 			// The sheet is viewport-height and opaque, so clip it to
-			// the visible strip while collapsed: that floats the
-			// mini-player as a rounded card above the tab bar pill
-			// instead of covering it. The clip opens fully as the
-			// sheet expands to fullscreen.
-			const sideClip = 12 * (1 - expansion);
+			// the visible strip while collapsed: the mini-player sits
+			// full-width directly above the tab bar divider, forming
+			// one bottom unit instead of covering the tabs. The clip
+			// opens fully as the sheet expands to fullscreen.
 			const bottomClip = (1 - expansion) * (vp.height - MINI_PLAYER_HEIGHT);
-			container.style.clipPath = `inset(0 ${sideClip}px ${bottomClip}px ${sideClip}px round 20px)`;
+			container.style.clipPath = `inset(0 0px ${bottomClip}px 0px round 0px)`;
 		}
 
 		const backdrop = backdropRef.current;
@@ -982,7 +981,7 @@ export function PlayerMobile() {
 				data-testid="mobile-player"
 				data-expansion={initialExpansion.toFixed(3)}
 				aria-label="Music player"
-				className={`fixed inset-x-0 bottom-0 z-50 select-none overflow-hidden rounded-[20px] border border-border bg-background text-foreground shadow-[0_-12px_32px_rgb(0_0_0/0.25)] ${
+				className={`fixed inset-x-0 bottom-0 z-50 select-none overflow-hidden border-t border-border bg-background text-foreground shadow-[0_-12px_32px_rgb(0_0_0/0.25)] ${
 					currentTrack ? 'cursor-grab' : ''
 				}`}
 				style={containerStyle}

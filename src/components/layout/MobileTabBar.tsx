@@ -11,27 +11,27 @@ const TABS: { value: MobileTab; label: string; icon: typeof Home }[] = [
 type MobileTabBarProps = {
 	activeTab: MobileTab;
 	onChange: (tab: MobileTab) => void;
-	favoritesCount: number;
 };
 
 /**
- * Floating pill-shaped bottom tab bar (mobile only). It sits below
- * the mini-player, which floats above it, and under the fullscreen
- * player sheet (z-50), so expanding the player covers it.
+ * Bottom-attached tab bar (mobile only), designed as an extension of
+ * the collapsed player: the mini-player sits directly above it, the
+ * 1px top border is the divider between them, and both share the
+ * background surface so they read as one unit. The fullscreen player
+ * sheet (z-50) covers it when expanded. Tabs are vertical stacks —
+ * icon on top, label below — with no count badges.
  */
-export function MobileTabBar({
-	activeTab,
-	onChange,
-	favoritesCount
-}: MobileTabBarProps) {
+export function MobileTabBar({ activeTab, onChange }: MobileTabBarProps) {
 	return (
 		<nav
 			aria-label="Primary"
-			className="fixed inset-x-4 bottom-[calc(12px+env(safe-area-inset-bottom))] z-40 md:hidden">
+			data-testid="mobile-tab-bar"
+			className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background md:hidden"
+			style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
 			<div
 				role="tablist"
 				aria-label="Waves Player sections"
-				className="flex rounded-full border border-border bg-background/80 p-1 shadow-[0_12px_32px_rgb(0_0_0/0.28)] backdrop-blur-xl">
+				className="flex h-14">
 				{TABS.map(({ value, label, icon: Icon }) => {
 					const isActive = activeTab === value;
 					return (
@@ -40,24 +40,23 @@ export function MobileTabBar({
 							type="button"
 							role="tab"
 							aria-selected={isActive}
-							aria-label={
-								value === 'favorites' && favoritesCount > 0
-									? `Favorites, ${favoritesCount} saved`
-									: label
-							}
+							aria-label={label}
 							onClick={() => onChange(value)}
-							className={`relative flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full text-sm font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none ${
-								isActive
-									? 'text-white shadow-sm'
-									: 'text-muted-foreground'
+							className={`relative flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium leading-none transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none ${
+								isActive ? '' : 'text-muted-foreground'
 							}`}
 							style={
-								isActive
-									? { background: 'var(--waves-gradient)' }
-									: undefined
+								isActive ? { color: 'var(--waves-from)' } : undefined
 							}>
+							{isActive && (
+								<span
+									aria-hidden="true"
+									className="absolute -top-px h-0.5 w-10 rounded-full"
+									style={{ background: 'var(--waves-gradient)' }}
+								/>
+							)}
 							<Icon
-								className={`h-5 w-5 ${
+								className={`h-6 w-6 ${
 									value === 'favorites' && isActive
 										? 'fill-current'
 										: ''
@@ -65,17 +64,6 @@ export function MobileTabBar({
 								aria-hidden="true"
 							/>
 							<span>{label}</span>
-							{value === 'favorites' && favoritesCount > 0 && (
-								<span
-									aria-hidden="true"
-									className={`rounded-full px-1.5 text-xs font-semibold ${
-										isActive
-											? 'bg-white/25 text-white'
-											: 'bg-muted text-muted-foreground'
-									}`}>
-									{favoritesCount}
-								</span>
-							)}
 						</button>
 					);
 				})}
