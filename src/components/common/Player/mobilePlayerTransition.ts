@@ -187,7 +187,7 @@ export function getMobilePlayerGeometry(
 			left: lerp(76, 24, metadataLayoutProgress),
 			top: metadataTop,
 			width: lerp(
-				Math.max(width - 148, 120),
+				Math.max(width - 192, 120),
 				width - 48,
 				metadataLayoutProgress
 			),

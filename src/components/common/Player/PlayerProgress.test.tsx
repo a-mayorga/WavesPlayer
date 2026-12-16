@@ -35,7 +35,10 @@ describe('PlayerProgress scrubbing', () => {
 			duration: 30,
 			progress: 20,
 			seekRequest: null,
-			isFullscreenOpen: true
+			isFullscreenOpen: true,
+			queue: [],
+			queueIndex: -1,
+			currentEntryId: null
 		});
 	});
 

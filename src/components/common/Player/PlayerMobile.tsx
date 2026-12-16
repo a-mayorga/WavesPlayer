@@ -1,4 +1,4 @@
-import { Pause, Play } from 'lucide-react';
+import { Pause, Play, SkipForward } from 'lucide-react';
 import {
 	useCallback,
 	useEffect,
@@ -25,7 +25,10 @@ import {
 	stepSpring,
 	type MobilePlayerViewport
 } from './mobilePlayerTransition';
-import { usePlayerStore } from '@/components/common/Player/player.store';
+import {
+	selectHasNext,
+	usePlayerStore
+} from '@/components/common/Player/player.store';
 
 type DragState = {
 	pointerId: number;
@@ -95,6 +98,8 @@ export function PlayerMobile() {
 	const isFullscreenOpen = usePlayerStore(state => state.isFullscreenOpen);
 	const play = usePlayerStore(state => state.play);
 	const pause = usePlayerStore(state => state.pause);
+	const next = usePlayerStore(state => state.next);
+	const hasNext = usePlayerStore(selectHasNext);
 	const openFullscreen = usePlayerStore(state => state.openFullscreen);
 	const closeFullscreen = usePlayerStore(state => state.closeFullscreen);
 
@@ -120,6 +125,7 @@ export function PlayerMobile() {
 	const lastCoverRadiusRef = useRef<number | null>(null);
 	const interactivityRef = useRef({
 		mini: null as boolean | null,
+		miniNext: null as boolean | null,
 		header: null as boolean | null,
 		controls: null as boolean | null,
 		backdrop: null as boolean | null
@@ -136,6 +142,7 @@ export function PlayerMobile() {
 	const titleRef = useRef<HTMLParagraphElement | null>(null);
 	const artistRef = useRef<HTMLParagraphElement | null>(null);
 	const miniButtonRef = useRef<HTMLButtonElement | null>(null);
+	const miniNextButtonRef = useRef<HTMLButtonElement | null>(null);
 	const headerRef = useRef<HTMLDivElement | null>(null);
 	const controlsRef = useRef<HTMLDivElement | null>(null);
 
@@ -250,6 +257,23 @@ export function PlayerMobile() {
 			}
 		}
 
+		const miniNextButton = miniNextButtonRef.current;
+		if (miniNextButton) {
+			const interactive = !dragging && target === 0 && expansion <= 0.55;
+			miniNextButton.style.opacity = String(miniOpacity);
+			miniNextButton.style.transform = `translateY(${expansion * 16}px) scale(${0.9 + miniOpacity * 0.1})`;
+			if (cache.miniNext !== interactive) {
+				cache.miniNext = interactive;
+				miniNextButton.style.pointerEvents = interactive ? 'auto' : 'none';
+				miniNextButton.inert = !interactive;
+				miniNextButton.setAttribute('aria-hidden', String(!interactive));
+			}
+			const visibility = expansion >= 0.5 ? 'hidden' : 'visible';
+			if (miniNextButton.style.visibility !== visibility) {
+				miniNextButton.style.visibility = visibility;
+			}
+		}
+
 		const headerOpacity = rangeProgress(expansion, 0.4, 0.85);
 		const header = headerRef.current;
 		if (header) {
@@ -308,6 +332,7 @@ export function PlayerMobile() {
 				[titleRef.current, 'transform'],
 				[artistRef.current, 'transform'],
 				[miniButtonRef.current, 'transform, opacity'],
+				[miniNextButtonRef.current, 'transform, opacity'],
 				[headerRef.current, 'transform, opacity'],
 				[controlsRef.current, 'transform, opacity']
 			];
@@ -730,6 +755,30 @@ export function PlayerMobile() {
 							'Search for a song to start listening'}
 					</p>
 				</div>
+
+				{currentTrack && (
+					<button
+						ref={miniNextButtonRef}
+						type="button"
+						data-player-no-drag
+						aria-label="Next track"
+						disabled={!hasNext}
+						onPointerUp={event => {
+							if (!event.isPrimary || event.button !== 0 || !hasNext) return;
+							event.stopPropagation();
+							suppressMiniClickUntilRef.current = performance.now() + 500;
+							next();
+						}}
+						onClick={event => {
+							event.stopPropagation();
+							if (performance.now() < suppressMiniClickUntilRef.current) return;
+							next();
+						}}
+						className={`absolute right-14 z-20 flex h-11 w-11 touch-manipulation items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default [@media(hover:hover)]:hover:bg-muted ${hasNext ? '' : 'text-muted-foreground/50'}`}
+						style={{ top: 12 }}>
+						<SkipForward className="h-6 w-6" aria-hidden="true" />
+					</button>
+				)}
 
 				{currentTrack && (
 					<button

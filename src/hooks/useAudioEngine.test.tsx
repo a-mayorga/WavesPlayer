@@ -22,6 +22,7 @@ class MockAudio {
 
 	play = vi.fn(() => Promise.resolve());
 	pause = vi.fn();
+	removeAttribute = vi.fn();
 
 	private listeners = new Map<string, () => void>();
 
@@ -59,7 +60,10 @@ describe('useAudioEngine', () => {
 			duration: 30,
 			progress: 0,
 			seekRequest: null,
-			isFullscreenOpen: false
+			isFullscreenOpen: false,
+			queue: [],
+			queueIndex: -1,
+			currentEntryId: null
 		});
 	});
 
@@ -225,5 +229,158 @@ describe('useAudioEngine', () => {
 			expect.any(Function)
 		);
 		expect(audio.pause).toHaveBeenCalled();
+	});
+});
+
+const makeTrack = (id: number): Track => ({
+	id,
+	title: `Track ${id}`,
+	artist: `Artist ${id}`,
+	cover: `https://example.com/${id}.jpg`,
+	previewUrl: `https://example.com/${id}.mp3`
+});
+
+describe('useAudioEngine queue autoplay and error skipping', () => {
+	beforeEach(() => {
+		MockAudio.instances = [];
+		vi.stubGlobal('Audio', MockAudio);
+		usePlayerStore.setState({
+			currentTrack: null,
+			queue: [],
+			queueIndex: -1,
+			currentEntryId: null,
+			isPlaying: false,
+			currentTime: 0,
+			duration: 30,
+			progress: 0,
+			seekRequest: null,
+			isFullscreenOpen: false
+		});
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it('autoplays the next queue track when a preview ends', () => {
+		renderHook(() => useAudioEngine());
+		const audio = getAudio();
+
+		act(() => {
+			usePlayerStore
+				.getState()
+				.playQueue([makeTrack(1), makeTrack(2)], 0);
+		});
+		expect(audio.src).toBe('https://example.com/1.mp3');
+		audio.play.mockClear();
+
+		act(() => {
+			audio.dispatch('ended');
+		});
+
+		expect(usePlayerStore.getState()).toMatchObject({
+			queueIndex: 1,
+			isPlaying: true
+		});
+		expect(audio.src).toBe('https://example.com/2.mp3');
+		expect(audio.play).toHaveBeenCalled();
+	});
+
+	it('skips to the next track when a preview fails to load', () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		renderHook(() => useAudioEngine());
+		const audio = getAudio();
+
+		act(() => {
+			usePlayerStore
+				.getState()
+				.playQueue([makeTrack(1), makeTrack(2)], 0);
+		});
+
+		act(() => {
+			audio.dispatch('error');
+		});
+
+		expect(usePlayerStore.getState()).toMatchObject({
+			queueIndex: 1,
+			isPlaying: true
+		});
+		expect(audio.src).toBe('https://example.com/2.mp3');
+	});
+
+	it('caps consecutive error skips instead of skipping forever', () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		renderHook(() => useAudioEngine());
+		const audio = getAudio();
+		const tracks = Array.from({ length: 9 }, (_, i) => makeTrack(i + 1));
+
+		act(() => {
+			usePlayerStore.getState().playQueue(tracks, 0);
+		});
+
+		for (let i = 0; i < 8; i++) {
+			act(() => {
+				audio.dispatch('error');
+			});
+		}
+
+		// Five automatic skips, then playback stops on the sixth track.
+		expect(usePlayerStore.getState()).toMatchObject({
+			queueIndex: 5,
+			isPlaying: false
+		});
+	});
+
+	it('resets the error skip counter once a track actually plays', () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		renderHook(() => useAudioEngine());
+		const audio = getAudio();
+		const tracks = Array.from({ length: 9 }, (_, i) => makeTrack(i + 1));
+
+		act(() => {
+			usePlayerStore.getState().playQueue(tracks, 0);
+		});
+		for (let i = 0; i < 5; i++) {
+			act(() => {
+				audio.dispatch('error');
+			});
+		}
+		expect(usePlayerStore.getState().queueIndex).toBe(5);
+
+		act(() => {
+			audio.dispatch('playing');
+		});
+		act(() => {
+			audio.dispatch('error');
+		});
+
+		expect(usePlayerStore.getState()).toMatchObject({
+			queueIndex: 6,
+			isPlaying: true
+		});
+	});
+
+	it('loads the next track paused when skipping while paused', () => {
+		renderHook(() => useAudioEngine());
+		const audio = getAudio();
+
+		act(() => {
+			usePlayerStore
+				.getState()
+				.playQueue([makeTrack(1), makeTrack(2)], 0);
+		});
+		act(() => {
+			usePlayerStore.getState().pause();
+		});
+		audio.play.mockClear();
+
+		act(() => {
+			usePlayerStore.getState().next();
+		});
+
+		expect(audio.src).toBe('https://example.com/2.mp3');
+		expect(audio.play).not.toHaveBeenCalled();
+		expect(usePlayerStore.getState().isPlaying).toBe(false);
 	});
 });

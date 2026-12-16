@@ -22,6 +22,9 @@ The project is intentionally designed as an MVP. Rather than implementing authen
 - Deezer track search, metadata, album artwork, and audio previews
 - Custom HTML5 audio engine with play/pause, progress synchronization, and seeking
 - Progress-bar scrubbing with pointer drag, tap-to-seek, and keyboard slider controls in the fullscreen and desktop players
+- Playback queue built from search results, with next/previous controls, autoplay when a preview ends, and an "Up next" queue panel
+- Add-to-queue from search results without interrupting playback; unplayable previews are skipped automatically
+- Media Session API integration for lock screen and notification controls, including next/previous
 - Responsive layout with a mobile-first design
 - Swipeable mobile player: drag the bottom mini-player up into fullscreen, or drag back down to collapse it
 - Shared-element album cover that morphs continuously between thumbnail and large artwork in both directions
@@ -61,13 +64,14 @@ On desktop, the layout provides more space for metadata and controls. Both layou
 
 ### Audio and Browser APIs
 - HTML5 Audio API
+- Media Session API (system media controls and metadata)
 - Pointer Events for drag gestures
 
 ### External API
 - Deezer API (track previews and metadata)
 
 ### Testing and CI
-- Vitest and React Testing Library, covering the player store, audio engine, mobile gestures/transitions, and utilities
+- Vitest and React Testing Library, covering the player store and queue logic, audio engine, mobile gestures/transitions, and utilities
 - GitHub Actions for lint, tests, and production build
 
 ### Deployment
@@ -91,7 +95,6 @@ bun run build
 
 Possible next steps include:
 
-- Playback queue with next/previous controls
 - Playlists and favorites
 - User authentication
 - Waveform visualization
