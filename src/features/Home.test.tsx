@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
 	albums: [] as (typeof deezerAlbum)[],
 	topTracks: [] as ReturnType<typeof deezerTrack>[],
 	albumTracks: [] as ReturnType<typeof deezerTrack>[],
+	chartTracks: [] as ReturnType<typeof deezerTrack>[],
 	artistsError: false,
 	refetchArtists: vi.fn(),
 	searchTracksCalls: [] as [string, string, boolean][],
@@ -74,6 +75,12 @@ vi.mock('@/hooks/useSearchTracks', () => ({
 		isError: false,
 		refetch: vi.fn()
 	}),
+	useChartTracks: (enabled: boolean) => ({
+		data: enabled ? mocks.chartTracks : [],
+		isLoading: false,
+		isError: false,
+		refetch: vi.fn()
+	}),
 	useArtistTopTracks: (artistId: number | null) => ({
 		data: artistId ? mocks.topTracks : undefined,
 		isLoading: false,
@@ -98,11 +105,16 @@ async function searchFor(user: ReturnType<typeof userEvent.setup>, text = 'daft'
 describe('Home search views and filters', () => {
 	beforeEach(() => {
 		window.localStorage.clear();
+		Object.defineProperty(window, 'innerWidth', {
+			configurable: true,
+			value: 1024
+		});
 		mocks.tracks = [deezerTrack(1), deezerTrack(2, ''), deezerTrack(3)];
 		mocks.artists = [deezerArtist];
 		mocks.albums = [deezerAlbum];
 		mocks.topTracks = [deezerTrack(11), deezerTrack(12)];
 		mocks.albumTracks = [deezerTrack(21), deezerTrack(22)];
+		mocks.chartTracks = [deezerTrack(31), deezerTrack(32)];
 		mocks.artistsError = false;
 		mocks.refetchArtists.mockClear();
 		mocks.searchTracksCalls = [];
@@ -442,5 +454,143 @@ describe('Home search views and filters', () => {
 			)
 		);
 		expect(mocks.getTrackById).toHaveBeenCalledWith(9);
+	});
+
+	describe('mobile tab bar', () => {
+		beforeEach(() => {
+			Object.defineProperty(window, 'innerWidth', {
+				configurable: true,
+				value: 390
+			});
+			vi.stubGlobal(
+				'matchMedia',
+				vi.fn().mockImplementation((query: string) => ({
+					matches: true,
+					media: query,
+					onchange: null,
+					addEventListener: vi.fn(),
+					removeEventListener: vi.fn(),
+					addListener: vi.fn(),
+					removeListener: vi.fn(),
+					dispatchEvent: vi.fn()
+				}))
+			);
+		});
+
+		it('shows Home with chart tracks and queues them on tap', async () => {
+			const user = userEvent.setup();
+			render(<Home />);
+
+			const homeTab = await screen.findByRole('tab', { name: 'Home' });
+			expect(homeTab).toHaveAttribute('aria-selected', 'true');
+			// Bottom-attached bar (not floating): flush to the edge with
+			// a 1px top divider, vertical icon-over-label tabs.
+			const tabBar = screen.getByTestId('mobile-tab-bar');
+			expect(tabBar.className).toContain('inset-x-0');
+			expect(tabBar.className).toContain('bottom-0');
+			expect(tabBar.className).toContain('border-t');
+			// Visible white/gray divider between player and tabs.
+			expect(tabBar.className).toContain('border-gray-300');
+			expect(tabBar.className).toContain('dark:border-white/30');
+			expect(tabBar.className).not.toContain('rounded-full');
+			expect(homeTab.className).toContain('flex-col');
+			// No top indicator on the selected tab; the gradient lives
+			// on the icon (stroke) and label (clipped background).
+			expect(homeTab.querySelector('.absolute')).toBeNull();
+			expect(homeTab.querySelector('svg')?.getAttribute('stroke')).toBe(
+				'url(#mobile-tab-gradient)'
+			);
+			const homeLabel = homeTab.querySelector('span');
+			expect(homeLabel?.getAttribute('style')).toContain(
+				'var(--waves-gradient)'
+			);
+			expect(homeLabel?.getAttribute('style')).toContain(
+				'background-clip: text'
+			);
+			expect(homeLabel?.style.color).toBe('transparent');
+			// Inactive tabs stay muted, without the gradient.
+			const searchTab = screen.getByRole('tab', { name: 'Search' });
+			expect(searchTab.className).toContain('text-muted-foreground');
+			expect(
+				searchTab.querySelector('svg')?.getAttribute('stroke')
+			).not.toBe('url(#mobile-tab-gradient)');
+			expect(screen.getByText('Top tracks')).toBeInTheDocument();
+			expect(screen.getByText('Your favorites')).toBeInTheDocument();
+
+			await user.click(
+				screen.getByRole('button', { name: 'Play Track 32 by Artist 32' })
+			);
+			expect(usePlayerStore.getState().queue.map(e => e.track.id)).toEqual([
+				31, 32
+			]);
+			expect(usePlayerStore.getState().queueIndex).toBe(1);
+		});
+
+		it('switches to Search without a Favorites chip and preserves query', async () => {
+			const user = userEvent.setup();
+			render(<Home />);
+			await screen.findByRole('tab', { name: 'Search' });
+
+			await user.click(screen.getByRole('tab', { name: 'Search' }));
+			expect(screen.getByRole('tab', { name: 'Search' })).toHaveAttribute(
+				'aria-selected',
+				'true'
+			);
+			expect(
+				screen.queryByRole('button', { name: /^Favorites/ })
+			).not.toBeInTheDocument();
+
+			await searchFor(user);
+			await screen.findByRole('button', { name: 'Play Track 1 by Artist 1' });
+
+			await user.click(screen.getByRole('tab', { name: 'Home' }));
+			await user.click(screen.getByRole('tab', { name: 'Search' }));
+			expect(
+				screen.getByRole('textbox', { name: /search songs/i })
+			).toHaveValue('daft');
+			expect(
+				screen.getByRole('button', { name: 'Play Track 1 by Artist 1' })
+			).toBeInTheDocument();
+		});
+
+		it('plays favorites as a queue from the Favorites tab', async () => {
+			const user = userEvent.setup();
+			useFavoritesStore.getState().toggleFavorite({
+				id: 1,
+				title: 'Track 1',
+				artist: 'Artist 1',
+				album: 'Album 1',
+				cover: 'https://example.com/1.jpg',
+				previewUrl: 'https://example.com/1.mp3',
+				duration: 30
+			});
+			render(<Home />);
+
+			const favoritesTab = await screen.findByRole('tab', {
+				name: 'Favorites'
+			});
+			// No count badge on the tab, even with a favorite saved.
+			expect(favoritesTab.textContent).toBe('Favorites');
+			await user.click(favoritesTab);
+			await user.click(
+				screen.getByRole('button', { name: 'Play Track 1 by Artist 1' })
+			);
+			expect(usePlayerStore.getState().queue.map(e => e.track.id)).toEqual([
+				1
+			]);
+			expect(usePlayerStore.getState().isPlaying).toBe(true);
+		});
+
+		it('hides the tab bar on desktop', () => {
+			Object.defineProperty(window, 'innerWidth', {
+				configurable: true,
+				value: 1280
+			});
+			render(<Home />);
+			expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+			expect(
+				screen.getByRole('button', { name: /Favorites/ })
+			).toBeInTheDocument();
+		});
 	});
 });

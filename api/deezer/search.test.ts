@@ -52,6 +52,14 @@ describe("buildDeezerUrl allowlist", () => {
     expect(buildDeezerUrl({ trackId: "0" })).toBeNull();
   });
 
+  it("builds the chart top tracks for the Home tab", () => {
+    expect(buildDeezerUrl({ chart: "tracks" })).toBe(
+      "https://api.deezer.com/chart/0/tracks?limit=50",
+    );
+    expect(buildDeezerUrl({ chart: "albums" })).toBeNull();
+    expect(buildDeezerUrl({ chart: "../search" })).toBeNull();
+  });
+
   it("rejects anything outside the allowlist", () => {
     expect(buildDeezerUrl({})).toBeNull();
     expect(buildDeezerUrl({ q: "   " })).toBeNull();

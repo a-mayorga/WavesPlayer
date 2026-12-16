@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import {
   getAlbumTracks,
+  getChartTracks,
   getArtistTopTracks,
   searchAlbums,
   searchArtists,
@@ -56,6 +57,15 @@ export function useAlbumTracks(album: DeezerAlbum | null) {
     queryKey: ["album", album?.id, "tracks"],
     queryFn: () => getAlbumTracks(album as DeezerAlbum),
     enabled: album !== null,
+    staleTime: STALE_TIME,
+  });
+}
+
+export function useChartTracks(enabled = true) {
+  return useQuery({
+    queryKey: ["chart", "tracks"],
+    queryFn: () => getChartTracks(),
+    enabled,
     staleTime: STALE_TIME,
   });
 }

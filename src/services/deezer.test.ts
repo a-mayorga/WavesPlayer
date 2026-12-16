@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	getAlbumTracks,
 	getArtistTopTracks,
+	getChartTracks,
 	getTrackById,
 	searchAlbums,
 	searchArtists,
@@ -35,6 +36,16 @@ describe('deezer service', () => {
 		expect(fetchMock).toHaveBeenLastCalledWith(
 			'/api/deezer/search?q=silence&type=track'
 		);
+	});
+
+	it('requests chart top tracks for the Home tab', async () => {
+		const fetchMock = mockFetch({ data: [{ id: 7 }] });
+
+		const tracks = await getChartTracks();
+		expect(fetchMock).toHaveBeenCalledWith(
+			'/api/deezer/search?chart=tracks'
+		);
+		expect(tracks).toEqual([{ id: 7 }]);
 	});
 
 	it('requests artist and album searches', async () => {
