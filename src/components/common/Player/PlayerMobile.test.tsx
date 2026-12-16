@@ -711,4 +711,42 @@ describe('PlayerMobile swipe commit animation', () => {
 		expect(player).toHaveAttribute('data-expansion', '1.000');
 		vi.unstubAllGlobals();
 	});
+
+	it('opens Up next from fullscreen when the queue came from Favorites', () => {
+		// Regression: the queue toggle opens on pointer-up and the
+		// panel backdrop mounts under the finger, so the trailing
+		// click of the same tap used to close it instantly.
+		const favorites: Track[] = [1, 2, 3].map(i => ({
+			id: 1000 + i,
+			title: `Fav Track ${i}`,
+			artist: `Fav Artist ${i}`,
+			album: 'Fav Album',
+			cover: `https://example.com/fav${i}.jpg`,
+			previewUrl: `https://example.com/fav${i}.mp3`,
+			duration: 200
+		}));
+		usePlayerStore.getState().playQueue(favorites, 0);
+		usePlayerStore.setState({ isFullscreenOpen: true });
+		render(<PlayerMobile />);
+
+		const toggle = screen.getByRole('button', { name: 'Open queue' });
+		fireEvent.pointerUp(toggle, {
+			pointerId: 40,
+			isPrimary: true,
+			button: 0
+		});
+		// The trailing click of the opening tap lands on the backdrop.
+		fireEvent.click(screen.getByTestId('queue-backdrop'));
+
+		expect(screen.getByTestId('queue-panel')).toBeInTheDocument();
+		expect(screen.getByText('1 of 3')).toBeInTheDocument();
+		expect(
+			screen.getByRole('button', { name: /Now playing: Fav Track 1/ })
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole('button', {
+				name: 'Play Fav Track 3 by Fav Artist 3'
+			})
+		).toBeInTheDocument();
+	});
 });
