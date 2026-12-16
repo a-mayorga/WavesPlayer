@@ -1,8 +1,16 @@
-import { useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { usePlayerStore } from '@/components/common/Player/player.store';
 import { formatTime } from '@/utils/formatTime';
 import { timeFromPointer } from '@/utils/seek';
+import {
+	buildCrestPaths,
+	crestPointCountForWidth,
+	crestPoints,
+	flowingCrestPoints,
+	smoothPeaks
+} from '@/utils/waveform';
+import { useWaveformPeaks } from '@/hooks/useWaveformPeaks';
 
 type PlayerProgressProps = {
 	/**
@@ -15,25 +23,85 @@ type PlayerProgressProps = {
 const clamp = (value: number, min: number, max: number) =>
 	Math.min(max, Math.max(min, value));
 
+/** Crest geometry in a 100x40 viewBox stretched to the container. */
+const BASELINE = 31;
+const AMPLITUDE = 28;
+
 /**
- * Interactive progress scrubber for the fullscreen and desktop players.
+ * Interactive wave-ribbon scrubber for the fullscreen and desktop
+ * players, matching Alberto's Samsung One UI reference: the played
+ * portion is a smooth, flowing wave crest filled above a baseline in
+ * the app's violet-to-blue gradient, ending at a circular thumb with a
+ * white ring; the unplayed remainder is a plain straight muted line.
  *
- * The mini-player strip intentionally stays non-interactive: it is part of
- * the expand/collapse drag surface, and a 4px strip is a poor touch target.
+ * The crest shape comes from the real preview audio when it can be
+ * decoded (Deezer's preview CDN allows cross-origin reads), heavily
+ * smoothed into gentle humps, with a deterministic seeded waveform as
+ * placeholder/fallback. While playing, traveling sine waves modulate
+ * that envelope so the humps visibly flow along the bar, like the
+ * One UI reference recording; pausing settles back to the static
+ * envelope. The filled crest is clipped at the progress position, so
+ * timeupdate only moves a clip-path and the thumb, and the flow loop
+ * writes path `d` attributes directly without React re-renders.
  *
- * Dragging only previews the target time locally; the seek is committed to
- * the audio element on release so playback does not stutter through every
- * intermediate position. A tap commits on pointer-up, which is immediate
- * from the user's perspective. Keyboard seeks commit immediately.
+ * The mini-player strip intentionally stays a simple non-interactive
+ * strip: it is part of the expand/collapse drag surface.
+ *
+ * Dragging only previews the target time locally; the seek is committed
+ * to the audio element on release so playback does not stutter through
+ * every intermediate position. A tap commits on pointer-up, which is
+ * immediate from the user's perspective. Keyboard seeks commit
+ * immediately.
  */
 export function PlayerProgress({ layout = 'inline' }: PlayerProgressProps) {
 	const currentTrack = usePlayerStore(state => state.currentTrack);
 	const currentTime = usePlayerStore(state => state.currentTime);
 	const duration = usePlayerStore(state => state.duration);
 	const seekTo = usePlayerStore(state => state.seekTo);
+	const isPlaying = usePlayerStore(state => state.isPlaying);
 
 	const [scrubTime, setScrubTime] = useState<number | null>(null);
 	const dragRef = useRef<{ pointerId: number } | null>(null);
+	const sliderRef = useRef<HTMLDivElement | null>(null);
+	const fillPathRef = useRef<SVGPathElement | null>(null);
+	const linePathRef = useRef<SVGPathElement | null>(null);
+	// Flow animation state lives in refs: the rAF loop updates path
+	// attributes directly, so playing never re-renders React per frame.
+	const flowDepthRef = useRef(0);
+	const flowPhaseRef = useRef(0);
+	const [width, setWidth] = useState(0);
+	const [prefersReducedMotion, setPrefersReducedMotion] = useState(
+		() =>
+			typeof window !== 'undefined' &&
+			typeof window.matchMedia === 'function' &&
+			window.matchMedia('(prefers-reduced-motion: reduce)').matches
+	);
+
+	useEffect(() => {
+		if (typeof window.matchMedia !== 'function') return;
+		const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+		const onChange = (event: MediaQueryListEvent) =>
+			setPrefersReducedMotion(event.matches);
+		query.addEventListener?.('change', onChange);
+		return () => query.removeEventListener?.('change', onChange);
+	}, []);
+
+	useEffect(() => {
+		const element = sliderRef.current;
+		if (!element) return;
+		setWidth(element.getBoundingClientRect().width);
+		if (typeof ResizeObserver === 'undefined') return;
+		const observer = new ResizeObserver(entries => {
+			const entryWidth = entries[0]?.contentRect.width;
+			if (entryWidth) setWidth(entryWidth);
+		});
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, []);
+
+	const pointCount = crestPointCountForWidth(width);
+	const peaks = useWaveformPeaks(currentTrack, pointCount);
+	const gradientId = useId().replace(/[^a-zA-Z0-9]/g, '');
 
 	const displayTime = scrubTime ?? currentTime;
 	const displayProgress =
@@ -122,8 +190,96 @@ export function PlayerProgress({ layout = 'inline' }: PlayerProgressProps) {
 		seekTo(clamp(target, 0, duration));
 	};
 
+	// The baseline sits low so the crest has room to rise above it,
+	// exactly like the reference: wave above, straight line as base.
+	const envelope = useMemo(() => smoothPeaks(peaks), [peaks]);
+	const { fillPath, linePath } = useMemo(
+		() =>
+			buildCrestPaths(
+				crestPoints(envelope, 100, BASELINE, AMPLITUDE),
+				BASELINE
+			),
+		[envelope]
+	);
+
+	// Flowing-crest loop: while playing, traveling waves modulate the
+	// envelope so humps visibly move along the bar. Depth eases in on
+	// play and settles back to the static envelope over ~320ms on
+	// pause. Reduced motion keeps the static crest with no loop.
+	useEffect(() => {
+		const applyPaths = (timeSeconds: number, depth: number) => {
+			const paths = buildCrestPaths(
+				flowingCrestPoints(
+					envelope,
+					100,
+					BASELINE,
+					AMPLITUDE,
+					timeSeconds,
+					depth
+				),
+				BASELINE
+			);
+			fillPathRef.current?.setAttribute('d', paths.fillPath);
+			linePathRef.current?.setAttribute('d', paths.linePath);
+		};
+
+		if (prefersReducedMotion) {
+			flowDepthRef.current = 0;
+			applyPaths(flowPhaseRef.current, 0);
+			return;
+		}
+		if (!isPlaying && flowDepthRef.current <= 0) {
+			applyPaths(flowPhaseRef.current, 0);
+			return;
+		}
+
+		let raf = 0;
+		let last = performance.now();
+		let stopped = false;
+
+		const frame = (now: number) => {
+			if (stopped) return;
+			// Clamp dt so returning from a hidden tab or a long frame
+			// never makes the wave jump.
+			const dt = Math.min(50, Math.max(0, now - last)) / 1000;
+			last = now;
+			const target = isPlaying ? 1 : 0;
+			const step = dt / 0.32;
+			flowDepthRef.current =
+				flowDepthRef.current < target
+					? Math.min(target, flowDepthRef.current + step)
+					: Math.max(target, flowDepthRef.current - step);
+			// Phase slows as depth settles, so pause eases out instead
+			// of freezing mid-hump.
+			flowPhaseRef.current += dt * (0.3 + 0.7 * flowDepthRef.current);
+			applyPaths(flowPhaseRef.current, flowDepthRef.current);
+			if (!isPlaying && flowDepthRef.current <= 0) return;
+			raf = requestAnimationFrame(frame);
+		};
+
+		const onVisibilityChange = () => {
+			if (document.hidden) {
+				cancelAnimationFrame(raf);
+			} else if (!stopped) {
+				last = performance.now();
+				raf = requestAnimationFrame(frame);
+			}
+		};
+		document.addEventListener('visibilitychange', onVisibilityChange);
+		raf = requestAnimationFrame(frame);
+		return () => {
+			stopped = true;
+			cancelAnimationFrame(raf);
+			document.removeEventListener(
+				'visibilitychange',
+				onVisibilityChange
+			);
+		};
+	}, [envelope, isPlaying, prefersReducedMotion]);
+
 	const bar = (
 		<div
+			ref={sliderRef}
 			role="slider"
 			data-player-no-drag
 			data-testid="player-scrubber"
@@ -143,22 +299,102 @@ export function PlayerProgress({ layout = 'inline' }: PlayerProgressProps) {
 			onPointerCancel={event => finishScrub(event, false)}
 			onKeyDown={handleKeyDown}
 			onClick={event => event.stopPropagation()}>
-			<div className="relative h-1 w-full overflow-visible rounded-full bg-muted transition-[height] duration-150 group-hover:h-1.5 group-focus-visible:h-1.5">
-				<div
-					className="h-full w-full origin-left rounded-full"
-					style={{
-						transform: `scaleX(${displayProgress / 100})`,
-						background: 'var(--waves-gradient)'
-					}}
-				/>
+			<div
+				key={
+					currentTrack
+						? `${currentTrack.id ?? currentTrack.title}::${currentTrack.artist}`
+						: 'no-track'
+				}
+				className="wave-crest-enter relative h-10 w-full">
+				{/* Unplayed remainder: a plain straight muted line. */}
 				<div
 					aria-hidden="true"
-					className={`absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary shadow transition-opacity duration-150 ${
-						isScrubbing
-							? 'opacity-100'
-							: 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
-					}`}
-					style={{ left: `${displayProgress}%` }}
+					data-testid="waveform-remaining"
+					className="absolute right-0 left-0 h-[3px] -translate-y-1/2 rounded-full bg-muted-foreground/35"
+					style={{ top: `${BASELINE}px` }}
+				/>
+				{/* Played portion: gradient wave crest clipped at progress. */}
+				<svg
+					aria-hidden="true"
+					data-testid="waveform-played"
+					viewBox="0 0 100 40"
+					preserveAspectRatio="none"
+					className="absolute inset-0 h-full w-full overflow-visible"
+					style={{
+						clipPath: `inset(0 ${100 - displayProgress}% 0 0)`,
+						transition: isScrubbing
+							? 'none'
+							: 'clip-path 200ms linear'
+					}}>
+					<defs>
+						<linearGradient
+							id={`waves-crest-${gradientId}`}
+							x1="0"
+							y1="0"
+							x2="1"
+							y2="0">
+							<stop
+								offset="0%"
+								style={{ stopColor: 'var(--waves-from)' }}
+							/>
+							<stop
+								offset="100%"
+								style={{ stopColor: 'var(--waves-to)' }}
+							/>
+						</linearGradient>
+					</defs>
+					<g
+						style={{
+							transformBox: 'fill-box',
+							transformOrigin: '50% 100%',
+							transform: isScrubbing
+								? 'scaleY(1.14)'
+								: undefined,
+							transition: 'transform 180ms ease-out'
+						}}>
+						<path
+							ref={fillPathRef}
+							d={fillPath}
+							fill={`url(#waves-crest-${gradientId})`}
+							fillOpacity={0.92}
+						/>
+						<path
+							ref={linePathRef}
+							d={linePath}
+							fill="none"
+							stroke={`url(#waves-crest-${gradientId})`}
+							strokeWidth={2}
+							strokeLinecap="round"
+							vectorEffect="non-scaling-stroke"
+						/>
+						<line
+							x1={0}
+							y1={BASELINE}
+							x2={100}
+							y2={BASELINE}
+							stroke={`url(#waves-crest-${gradientId})`}
+							strokeWidth={3.5}
+							strokeLinecap="round"
+							vectorEffect="non-scaling-stroke"
+						/>
+					</g>
+				</svg>
+				{/* Circular thumb with white ring, like the reference. */}
+				<div
+					aria-hidden="true"
+					data-testid="waveform-thumb"
+					className="absolute h-[18px] w-[18px] rounded-full border-[2.5px] border-white shadow-md shadow-black/25"
+					style={{
+						left: `${displayProgress}%`,
+						top: `${BASELINE}px`,
+						backgroundImage: 'var(--waves-gradient)',
+						transform: `translate(-50%, -50%) scale(${
+							isScrubbing ? 1.3 : 1
+						})`,
+						transition: isScrubbing
+							? 'transform 150ms ease-out'
+							: 'left 200ms linear, transform 150ms ease-out'
+					}}
 				/>
 			</div>
 		</div>

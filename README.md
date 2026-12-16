@@ -21,7 +21,7 @@ The project is intentionally designed as an MVP. Rather than implementing authen
 
 - Deezer track search, metadata, album artwork, and audio previews
 - Custom HTML5 audio engine with play/pause, progress synchronization, and seeking
-- Progress-bar scrubbing with pointer drag, tap-to-seek, and keyboard slider controls in the fullscreen and desktop players
+- Wave-ribbon progress scrubber (smooth crest decoded from the real preview audio that visibly flows while playing and settles on pause, seeded fallback, circular thumb, straight remainder line) with pointer drag, tap-to-seek, and keyboard slider controls in the fullscreen and desktop players
 - Playback queue built from search results, with next/previous controls, autoplay when a preview ends, and an "Up next" queue panel
 - Add-to-queue from search results without interrupting playback; unplayable previews are skipped automatically
 - Media Session API integration for lock screen and notification controls, including next/previous
@@ -97,7 +97,6 @@ Possible next steps include:
 
 - Playlists and favorites
 - User authentication
-- Waveform visualization
 - Offline support and caching improvements
 - Further accessibility improvements
 - End-to-end tests

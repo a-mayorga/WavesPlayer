@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PlayerProgress } from './PlayerProgress';
 import { timeFromPointer } from '@/utils/seek';
@@ -27,6 +27,11 @@ function mockRect(element: HTMLElement) {
 }
 
 describe('PlayerProgress scrubbing', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
 	beforeEach(() => {
 		usePlayerStore.setState({
 			currentTrack: track,
@@ -136,6 +141,109 @@ describe('PlayerProgress scrubbing', () => {
 
 		fireEvent.keyDown(slider, { key: 'Home' });
 		expect(usePlayerStore.getState().currentTime).toBe(0);
+	});
+
+	it('renders a wave crest clipped to progress over a straight remainder line', () => {
+		render(<PlayerProgress layout="stacked" />);
+
+		const remaining = screen.getByTestId('waveform-remaining');
+		const played = screen.getByTestId('waveform-played');
+		const thumb = screen.getByTestId('waveform-thumb');
+		// Remainder is a plain straight line, not bars.
+		expect(remaining.children.length).toBe(0);
+		// Played portion is an SVG crest silhouette with smooth curves.
+		const paths = played.querySelectorAll('path');
+		expect(paths.length).toBe(2);
+		expect(paths[0].getAttribute('d')).toContain('C');
+		expect(paths[0].getAttribute('d')).toContain('Z');
+		// currentTime 6 of 30s = 20% played.
+		expect((played as HTMLElement).style.clipPath).toContain('80%');
+		expect(thumb.style.left).toBe('20%');
+	});
+
+	it('emphasizes the crest and thumb while scrubbing', () => {
+		render(<PlayerProgress layout="stacked" />);
+		const slider = screen.getByRole('slider', { name: 'Seek' });
+		mockRect(slider);
+
+		fireEvent.pointerDown(slider, {
+			pointerId: 3,
+			isPrimary: true,
+			button: 0,
+			clientX: 250
+		});
+
+		const thumb = screen.getByTestId('waveform-thumb');
+		// Scrub preview at 15s of 30s = 50%, thumb scaled up.
+		expect(thumb.style.left).toBe('50%');
+		expect(thumb.style.transform).toContain('scale(1.3)');
+		const crest = screen
+			.getByTestId('waveform-played')
+			.querySelector('g');
+		expect(crest?.style.transform).toContain('scaleY(1.14)');
+	});
+
+	it('flows the crest while playing and settles to static on pause', () => {
+		const callbacks: FrameRequestCallback[] = [];
+		vi.stubGlobal(
+			'requestAnimationFrame',
+			vi.fn((callback: FrameRequestCallback) => {
+				callbacks.push(callback);
+				return callbacks.length;
+			})
+		);
+		vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+		render(<PlayerProgress layout="stacked" />);
+		const fill = screen
+			.getByTestId('waveform-played')
+			.querySelector('path');
+		const staticPath = fill?.getAttribute('d');
+		expect(callbacks.length).toBeGreaterThan(0);
+
+		// Drive ~0.6s of frames; depth eases in and humps travel, so
+		// the path must differ from the static envelope.
+		let now = performance.now();
+		for (let i = 0; i < 12; i++) {
+			now += 50;
+			const callback = callbacks.shift();
+			expect(callback).toBeDefined();
+			act(() => callback?.(now));
+		}
+		expect(fill?.getAttribute('d')).not.toBe(staticPath);
+
+		// Pausing settles depth back to 0: exact static envelope again,
+		// and the loop stops scheduling frames.
+		act(() => usePlayerStore.setState({ isPlaying: false }));
+		for (let i = 0; i < 12 && callbacks.length > 0; i++) {
+			now += 50;
+			const callback = callbacks.shift();
+			act(() => callback?.(now));
+		}
+		expect(fill?.getAttribute('d')).toBe(staticPath);
+		expect(callbacks.length).toBe(0);
+	});
+
+	it('keeps a static crest with prefers-reduced-motion', () => {
+		const raf = vi.fn(() => 1);
+		vi.stubGlobal('requestAnimationFrame', raf);
+		vi.stubGlobal('cancelAnimationFrame', vi.fn());
+		vi.stubGlobal(
+			'matchMedia',
+			vi.fn(() => ({
+				matches: true,
+				media: '(prefers-reduced-motion: reduce)',
+				addEventListener: vi.fn(),
+				removeEventListener: vi.fn()
+			}))
+		);
+
+		render(<PlayerProgress layout="stacked" />);
+		expect(raf).not.toHaveBeenCalled();
+		const fill = screen
+			.getByTestId('waveform-played')
+			.querySelector('path');
+		expect(fill?.getAttribute('d')).toContain('C');
 	});
 
 	it('is disabled without a track or known duration', () => {

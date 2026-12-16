@@ -132,3 +132,45 @@ body,
 		@apply bg-background text-foreground;
 	}
 }
+
+/* Waves identity gradient: violet to blue, matching the fullscreen
+   player's ambient glow. Used by the wave-ribbon scrubber's played
+   crest and thumb, and the mini-player progress strip. */
+:root {
+	--waves-from: rgb(139 92 246);
+	--waves-to: rgb(59 130 246);
+	--waves-gradient: linear-gradient(
+		90deg,
+		var(--waves-from),
+		var(--waves-to)
+	);
+}
+
+.dark {
+	--waves-from: rgb(167 139 250);
+	--waves-to: rgb(96 165 250);
+}
+
+/* The wave crest settles in on track change; while playing, a
+   requestAnimationFrame loop in PlayerProgress makes the crest flow
+   (traveling waves over the real-peak envelope). */
+@keyframes wave-crest-enter {
+	from {
+		opacity: 0;
+		transform: translateY(3px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+.wave-crest-enter {
+	animation: wave-crest-enter 320ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.wave-crest-enter {
+		animation: none;
+	}
+}
