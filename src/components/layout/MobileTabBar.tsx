@@ -8,6 +8,8 @@ const TABS: { value: MobileTab; label: string; icon: typeof Home }[] = [
 	{ value: 'favorites', label: 'Favorites', icon: Heart }
 ];
 
+const GRADIENT_ID = 'mobile-tab-gradient';
+
 type MobileTabBarProps = {
 	activeTab: MobileTab;
 	onChange: (tab: MobileTab) => void;
@@ -15,19 +17,42 @@ type MobileTabBarProps = {
 
 /**
  * Bottom-attached tab bar (mobile only), designed as an extension of
- * the collapsed player: the mini-player sits directly above it, the
- * 1px top border is the divider between them, and both share the
+ * the collapsed player: the mini-player sits directly above it and a
+ * visible 1px white/gray divider line marks the division between
+ * player and tabs (a visual divider, not a gap). Both share the
  * background surface so they read as one unit. The fullscreen player
  * sheet (z-50) covers it when expanded. Tabs are vertical stacks —
- * icon on top, label below — with no count badges.
+ * icon on top, label below — with no count badges and no top
+ * indicator; the selected tab carries the app violet→blue gradient
+ * on both its icon and its label.
  */
 export function MobileTabBar({ activeTab, onChange }: MobileTabBarProps) {
 	return (
 		<nav
 			aria-label="Primary"
 			data-testid="mobile-tab-bar"
-			className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background md:hidden"
+			className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-300 bg-background dark:border-white/30 md:hidden"
 			style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+			{/* Shared gradient definition for the active tab icon. */}
+			<svg aria-hidden="true" className="absolute h-0 w-0">
+				<defs>
+					<linearGradient
+						id={GRADIENT_ID}
+						x1="0%"
+						y1="0%"
+						x2="100%"
+						y2="100%">
+						<stop
+							offset="0%"
+							style={{ stopColor: 'var(--waves-from)' }}
+						/>
+						<stop
+							offset="100%"
+							style={{ stopColor: 'var(--waves-to)' }}
+						/>
+					</linearGradient>
+				</defs>
+			</svg>
 			<div
 				role="tablist"
 				aria-label="Waves Player sections"
@@ -42,28 +67,37 @@ export function MobileTabBar({ activeTab, onChange }: MobileTabBarProps) {
 							aria-selected={isActive}
 							aria-label={label}
 							onClick={() => onChange(value)}
-							className={`relative flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium leading-none transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none ${
+							className={`flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium leading-none transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none ${
 								isActive ? '' : 'text-muted-foreground'
-							}`}
-							style={
-								isActive ? { color: 'var(--waves-from)' } : undefined
-							}>
-							{isActive && (
-								<span
-									aria-hidden="true"
-									className="absolute -top-px h-0.5 w-10 rounded-full"
-									style={{ background: 'var(--waves-gradient)' }}
-								/>
-							)}
+							}`}>
 							<Icon
-								className={`h-6 w-6 ${
-									value === 'favorites' && isActive
-										? 'fill-current'
-										: ''
-								}`}
+								className="h-6 w-6"
 								aria-hidden="true"
+								{...(isActive
+									? {
+											stroke: `url(#${GRADIENT_ID})`,
+											...(value === 'favorites'
+												? {
+														fill: `url(#${GRADIENT_ID})`
+													}
+												: {})
+										}
+									: {})}
 							/>
-							<span>{label}</span>
+							<span
+								style={
+									isActive
+										? {
+												backgroundImage:
+													'var(--waves-gradient)',
+												WebkitBackgroundClip: 'text',
+												backgroundClip: 'text',
+												color: 'transparent'
+											}
+										: undefined
+								}>
+								{label}
+							</span>
 						</button>
 					);
 				})}

@@ -489,8 +489,31 @@ describe('Home search views and filters', () => {
 			expect(tabBar.className).toContain('inset-x-0');
 			expect(tabBar.className).toContain('bottom-0');
 			expect(tabBar.className).toContain('border-t');
+			// Visible white/gray divider between player and tabs.
+			expect(tabBar.className).toContain('border-gray-300');
+			expect(tabBar.className).toContain('dark:border-white/30');
 			expect(tabBar.className).not.toContain('rounded-full');
 			expect(homeTab.className).toContain('flex-col');
+			// No top indicator on the selected tab; the gradient lives
+			// on the icon (stroke) and label (clipped background).
+			expect(homeTab.querySelector('.absolute')).toBeNull();
+			expect(homeTab.querySelector('svg')?.getAttribute('stroke')).toBe(
+				'url(#mobile-tab-gradient)'
+			);
+			const homeLabel = homeTab.querySelector('span');
+			expect(homeLabel?.getAttribute('style')).toContain(
+				'var(--waves-gradient)'
+			);
+			expect(homeLabel?.getAttribute('style')).toContain(
+				'background-clip: text'
+			);
+			expect(homeLabel?.style.color).toBe('transparent');
+			// Inactive tabs stay muted, without the gradient.
+			const searchTab = screen.getByRole('tab', { name: 'Search' });
+			expect(searchTab.className).toContain('text-muted-foreground');
+			expect(
+				searchTab.querySelector('svg')?.getAttribute('stroke')
+			).not.toBe('url(#mobile-tab-gradient)');
 			expect(screen.getByText('Top tracks')).toBeInTheDocument();
 			expect(screen.getByText('Your favorites')).toBeInTheDocument();
 
