@@ -28,6 +28,7 @@ The project is intentionally designed as an MVP. Rather than implementing authen
 - Media Session API integration for lock screen and notification controls, including next/previous
 - Responsive layout with a mobile-first design
 - Swipeable mobile player: drag the bottom mini-player up into fullscreen, or drag back down to collapse it
+- Horizontal swipe in the fullscreen player for previous/next track (axis-locked against the collapse drag, incoming cover slides in, elastic resistance at queue ends)
 - Shared-element album cover that morphs continuously between thumbnail and large artwork in both directions
 - Gesture snap based on drag distance and release velocity, plus tap-to-open
 - Single-tap play/pause that stays responsive during expand/collapse transitions
