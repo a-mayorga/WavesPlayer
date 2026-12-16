@@ -132,3 +132,44 @@ body,
 		@apply bg-background text-foreground;
 	}
 }
+
+/* Waves identity gradient: violet to blue, matching the fullscreen
+   player's ambient glow. Used by the waveform scrubber's played bars
+   and the mini-player progress strip. */
+:root {
+	--waves-gradient: linear-gradient(
+		90deg,
+		rgb(139 92 246),
+		rgb(59 130 246)
+	);
+}
+
+.dark {
+	--waves-gradient: linear-gradient(
+		90deg,
+		rgb(167 139 250),
+		rgb(96 165 250)
+	);
+}
+
+/* Waveform bars grow in with a small stagger on track change. The
+   per-bar target height arrives via --bar-height; animation-delay is
+   set inline per bar. */
+@keyframes waveform-bar-grow {
+	from {
+		height: 3px;
+	}
+	to {
+		height: var(--bar-height, 3px);
+	}
+}
+
+.waveform-bar {
+	animation: waveform-bar-grow 320ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.waveform-bar {
+		animation: none;
+	}
+}

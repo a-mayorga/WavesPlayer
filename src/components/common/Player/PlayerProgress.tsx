@@ -1,8 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { usePlayerStore } from '@/components/common/Player/player.store';
 import { formatTime } from '@/utils/formatTime';
 import { timeFromPointer } from '@/utils/seek';
+import { barCountForWidth, WAVEFORM_BAR_PITCH_PX } from '@/utils/waveform';
+import { useWaveformPeaks } from '@/hooks/useWaveformPeaks';
 
 type PlayerProgressProps = {
 	/**
@@ -16,10 +18,20 @@ const clamp = (value: number, min: number, max: number) =>
 	Math.min(max, Math.max(min, value));
 
 /**
- * Interactive progress scrubber for the fullscreen and desktop players.
+ * Interactive waveform scrubber for the fullscreen and desktop players,
+ * in the style of Samsung's One UI waveform seek bar but using the app's
+ * own gradient/muted tokens: rounded vertical bars, the played portion
+ * filled with the waves gradient, the rest muted.
  *
- * The mini-player strip intentionally stays non-interactive: it is part of
- * the expand/collapse drag surface, and a 4px strip is a poor touch target.
+ * Bars come from the real preview audio when it can be decoded (Deezer's
+ * preview CDN allows cross-origin reads), with a deterministic seeded
+ * waveform as placeholder/fallback. Rendering is two stacked copies of
+ * the same bars; progress only moves a clip-path on the filled copy, so
+ * timeupdate never recolors individual bars.
+ *
+ * The mini-player strip intentionally stays a simple non-interactive
+ * strip: it is part of the expand/collapse drag surface, and a waveform
+ * there would fight the gesture for no real gain at 4px tall.
  *
  * Dragging only previews the target time locally; the seek is committed to
  * the audio element on release so playback does not stutter through every
@@ -34,6 +46,24 @@ export function PlayerProgress({ layout = 'inline' }: PlayerProgressProps) {
 
 	const [scrubTime, setScrubTime] = useState<number | null>(null);
 	const dragRef = useRef<{ pointerId: number } | null>(null);
+	const sliderRef = useRef<HTMLDivElement | null>(null);
+	const [width, setWidth] = useState(0);
+
+	useEffect(() => {
+		const element = sliderRef.current;
+		if (!element) return;
+		setWidth(element.getBoundingClientRect().width);
+		if (typeof ResizeObserver === 'undefined') return;
+		const observer = new ResizeObserver(entries => {
+			const entryWidth = entries[0]?.contentRect.width;
+			if (entryWidth) setWidth(entryWidth);
+		});
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, []);
+
+	const barCount = barCountForWidth(width);
+	const peaks = useWaveformPeaks(currentTrack, barCount);
 
 	const displayTime = scrubTime ?? currentTime;
 	const displayProgress =
@@ -122,8 +152,60 @@ export function PlayerProgress({ layout = 'inline' }: PlayerProgressProps) {
 		seekTo(clamp(target, 0, duration));
 	};
 
+	const playheadIndex = (displayProgress / 100) * Math.max(0, peaks.length - 1);
+	const gradientWidth = width > 0 ? width : peaks.length * WAVEFORM_BAR_PITCH_PX;
+
+	const renderBars = (played: boolean) => (
+		<div
+			aria-hidden="true"
+			data-testid={played ? 'waveform-played' : 'waveform-remaining'}
+			className="absolute inset-0 flex items-center justify-between"
+			style={
+				played
+					? {
+							clipPath: `inset(0 ${100 - displayProgress}% 0 0)`,
+							transition: isScrubbing
+								? 'none'
+								: 'clip-path 200ms linear'
+						}
+					: undefined
+			}>
+			{peaks.map((peak, index) => {
+				const distance = Math.abs(index - playheadIndex);
+				const emphasis = isScrubbing
+					? 1 + 0.4 * Math.exp(-(distance * distance) / 10)
+					: 1;
+				const height = Math.max(3, Math.round(peak * 28));
+				return (
+					<span
+						key={index}
+						className={`waveform-bar w-[3px] shrink-0 rounded-full ${
+							played ? '' : 'bg-muted-foreground/35'
+						}`}
+						style={
+							{
+								'--bar-height': `${height}px`,
+								height: `${height}px`,
+								transform: `scaleY(${emphasis})`,
+								animationDelay: `${Math.min(index * 6, 300)}ms`,
+								...(played
+									? {
+											backgroundImage: 'var(--waves-gradient)',
+											backgroundSize: `${gradientWidth}px 100%`,
+											backgroundPosition: `${-index * WAVEFORM_BAR_PITCH_PX}px 0`
+										}
+									: {})
+							} as React.CSSProperties
+						}
+					/>
+				);
+			})}
+		</div>
+	);
+
 	const bar = (
 		<div
+			ref={sliderRef}
 			role="slider"
 			data-player-no-drag
 			data-testid="player-scrubber"
@@ -143,17 +225,18 @@ export function PlayerProgress({ layout = 'inline' }: PlayerProgressProps) {
 			onPointerCancel={event => finishScrub(event, false)}
 			onKeyDown={handleKeyDown}
 			onClick={event => event.stopPropagation()}>
-			<div className="relative h-1 w-full overflow-visible rounded-full bg-muted transition-[height] duration-150 group-hover:h-1.5 group-focus-visible:h-1.5">
-				<div
-					className="h-full w-full origin-left rounded-full"
-					style={{
-						transform: `scaleX(${displayProgress / 100})`,
-						background: 'var(--waves-gradient)'
-					}}
-				/>
+			<div
+				key={
+					currentTrack
+						? `${currentTrack.id ?? currentTrack.title}::${currentTrack.artist}`
+						: 'no-track'
+				}
+				className="relative h-8 w-full">
+				{renderBars(false)}
+				{renderBars(true)}
 				<div
 					aria-hidden="true"
-					className={`absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary shadow transition-opacity duration-150 ${
+					className={`absolute top-1/2 h-9 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/80 transition-opacity duration-150 ${
 						isScrubbing
 							? 'opacity-100'
 							: 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'

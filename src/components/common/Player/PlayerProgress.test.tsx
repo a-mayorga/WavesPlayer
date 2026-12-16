@@ -138,6 +138,41 @@ describe('PlayerProgress scrubbing', () => {
 		expect(usePlayerStore.getState().currentTime).toBe(0);
 	});
 
+	it('renders waveform bars with the played portion clipped to progress', () => {
+		render(<PlayerProgress layout="stacked" />);
+
+		const remaining = screen.getByTestId('waveform-remaining');
+		const played = screen.getByTestId('waveform-played');
+		expect(remaining.children.length).toBeGreaterThan(20);
+		expect(played.children.length).toBe(remaining.children.length);
+		// currentTime 6 of 30s = 20% played.
+		expect(played.style.clipPath).toContain('80%');
+	});
+
+	it('emphasizes bars near the playhead while scrubbing', () => {
+		render(<PlayerProgress layout="stacked" />);
+		const slider = screen.getByRole('slider', { name: 'Seek' });
+		mockRect(slider);
+
+		fireEvent.pointerDown(slider, {
+			pointerId: 3,
+			isPrimary: true,
+			button: 0,
+			clientX: 250
+		});
+
+		const played = screen.getByTestId('waveform-played');
+		const transforms = Array.from(played.children).map(
+			child => (child as HTMLElement).style.transform
+		);
+		expect(
+			transforms.some(transform => {
+				const match = /scaleY\(([\d.]+)\)/.exec(transform);
+				return match ? Number(match[1]) > 1.1 : false;
+			})
+		).toBe(true);
+	});
+
 	it('is disabled without a track or known duration', () => {
 		usePlayerStore.setState({ currentTrack: null, duration: 0 });
 		render(<PlayerProgress layout="stacked" />);
