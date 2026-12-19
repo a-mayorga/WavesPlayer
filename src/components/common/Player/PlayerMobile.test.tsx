@@ -60,6 +60,19 @@ describe('PlayerMobile', () => {
 		document.body.style.overflow = '';
 	});
 
+	it('paints a solid divider on the sheet bottom edge above the tabs', () => {
+		render(<PlayerMobile />);
+
+		// The 1px divider lives on the player sheet (overlapping the
+		// tab bar's top row) in solid gray/white, so it reads as a
+		// visible line rather than a transparent gap on device.
+		const divider = screen.getByTestId('mobile-player-divider');
+		expect(divider.className).toContain('h-px');
+		expect(divider.className).toContain('bg-gray-400');
+		expect(divider.className).toContain('dark:bg-white/50');
+		expect(divider.style.top).toBe('67px');
+	});
+
 	it('renders one shared cover element and opens on tap', () => {
 		render(<PlayerMobile />);
 

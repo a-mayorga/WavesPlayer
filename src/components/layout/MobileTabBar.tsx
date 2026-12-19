@@ -18,9 +18,10 @@ type MobileTabBarProps = {
 /**
  * Bottom-attached tab bar (mobile only), designed as an extension of
  * the collapsed player: the mini-player sits directly above it and a
- * visible 1px white/gray divider line marks the division between
- * player and tabs (a visual divider, not a gap). Both share the
- * background surface so they read as one unit. The fullscreen player
+ * solid 1px white/gray divider line — painted on the player sheet's
+ * bottom edge, overlapping this bar's top row — marks the division
+ * between player and tabs (a visual divider, not a gap). Both share
+ * the background surface so they read as one unit. The fullscreen player
  * sheet (z-50) covers it when expanded. Tabs are vertical stacks —
  * icon on top, label below — with no count badges and no top
  * indicator; the selected tab carries the app violet→blue gradient
@@ -31,7 +32,7 @@ export function MobileTabBar({ activeTab, onChange }: MobileTabBarProps) {
 		<nav
 			aria-label="Primary"
 			data-testid="mobile-tab-bar"
-			className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-300 bg-background dark:border-white/30 md:hidden"
+			className="fixed inset-x-0 bottom-0 z-40 bg-background md:hidden"
 			style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
 			{/* Shared gradient definition for the active tab icon. */}
 			<svg aria-hidden="true" className="absolute h-0 w-0">

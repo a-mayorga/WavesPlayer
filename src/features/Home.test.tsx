@@ -483,15 +483,15 @@ describe('Home search views and filters', () => {
 
 			const homeTab = await screen.findByRole('tab', { name: 'Home' });
 			expect(homeTab).toHaveAttribute('aria-selected', 'true');
-			// Bottom-attached bar (not floating): flush to the edge with
-			// a 1px top divider, vertical icon-over-label tabs.
+			// Bottom-attached bar (not floating): flush to the edge,
+			// vertical icon-over-label tabs. The 1px divider is painted
+			// on the player sheet (see PlayerMobile tests), not as a
+			// border here, so no transparent strip shows between
+			// player and tabs.
 			const tabBar = screen.getByTestId('mobile-tab-bar');
 			expect(tabBar.className).toContain('inset-x-0');
 			expect(tabBar.className).toContain('bottom-0');
-			expect(tabBar.className).toContain('border-t');
-			// Visible white/gray divider between player and tabs.
-			expect(tabBar.className).toContain('border-gray-300');
-			expect(tabBar.className).toContain('dark:border-white/30');
+			expect(tabBar.className).not.toContain('border-t');
 			expect(tabBar.className).not.toContain('rounded-full');
 			expect(homeTab.className).toContain('flex-col');
 			// No top indicator on the selected tab; the gradient lives
