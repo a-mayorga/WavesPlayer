@@ -11,6 +11,11 @@ import {
 import { useEffect, useRef, useState } from 'react';
 
 import { FavoriteButton } from '@/components/common/FavoriteButton';
+import {
+	MobileTabBar,
+	type MobileTab
+} from '@/components/layout/MobileTabBar';
+import { useIsMobile } from '@/hooks/useMobile';
 import { Input } from '@/components/ui/input';
 import { useFavoritesStore } from '@/features/favorites.store';
 import { getTrackById } from '@/services/deezer';
@@ -19,6 +24,7 @@ import { mapDeezerToTrack } from '@/utils/mapTrack';
 import { usePlayerStore } from '@/components/common/Player/player.store';
 import {
 	useAlbumTracks,
+	useChartTracks,
 	useArtistTopTracks,
 	useSearchAlbums,
 	useSearchArtists,
@@ -77,6 +83,16 @@ export default function Home() {
 	const [filter, setFilter] = useState<HomeFilter>('all');
 	const [view, setView] = useState<ResultsView>(loadStoredView);
 	const [drillDown, setDrillDown] = useState<DrillDown | null>(null);
+	// Mobile gets Home/Search/Favorites tabs (bottom-attached tab bar);
+	// desktop keeps the single search view with the Favorites chip.
+	// Tab state is session-only; search state lives here so switching
+	// tabs preserves the query and results.
+	const isMobile = useIsMobile();
+	const [tab, setTab] = useState<MobileTab>('home');
+	const showHome = isMobile && tab === 'home';
+	const showFavorites = isMobile
+		? tab === 'favorites'
+		: filter === 'favorites';
 
 	const favorites = useFavoritesStore(s => s.favorites);
 	const updatePreviewUrls = useFavoritesStore(s => s.updatePreviewUrls);
@@ -107,7 +123,7 @@ export default function Home() {
 	// the last resort.
 	const refreshedForRef = useRef<string>('');
 	useEffect(() => {
-		if (filter !== 'favorites' || drillDown) return;
+		if (!showFavorites || drillDown) return;
 		const now = Date.now();
 		const stale = favorites.filter(
 			favorite =>
@@ -133,7 +149,7 @@ export default function Home() {
 		return () => {
 			cancelled = true;
 		};
-	}, [filter, drillDown, favorites, updatePreviewUrls]);
+	}, [showFavorites, drillDown, favorites, updatePreviewUrls]);
 
 	const changeView = (nextView: ResultsView) => {
 		setView(nextView);
@@ -150,18 +166,22 @@ export default function Home() {
 	};
 
 	const trackFilter = filter === 'track' ? 'track' : 'all';
+	const chartQuery = useChartTracks(showHome && !drillDown);
 	const tracksQuery = useSearchTracks(
 		debouncedQuery,
 		trackFilter,
-		!drillDown && (filter === 'all' || filter === 'track')
+		!drillDown &&
+			!showHome &&
+			!showFavorites &&
+			(filter === 'all' || filter === 'track')
 	);
 	const artistsQuery = useSearchArtists(
 		debouncedQuery,
-		!drillDown && filter === 'artist'
+		!drillDown && !showHome && !showFavorites && filter === 'artist'
 	);
 	const albumsQuery = useSearchAlbums(
 		debouncedQuery,
-		!drillDown && filter === 'album'
+		!drillDown && !showHome && !showFavorites && filter === 'album'
 	);
 	const artistTopQuery = useArtistTopTracks(
 		drillDown?.kind === 'artist' ? drillDown.artist.id : null
@@ -189,9 +209,11 @@ export default function Home() {
 	}));
 	const activeTracks = drillDown
 		? (drillTracks ?? [])
-		: filter === 'favorites'
-			? favoriteTracks
-			: (tracksQuery.data ?? []);
+		: showHome
+			? (chartQuery.data ?? [])
+			: showFavorites
+				? favoriteTracks
+				: (tracksQuery.data ?? []);
 	// Only tracks with a playable preview join the queue; Deezer
 	// sometimes returns results without one.
 	const playableTracks = activeTracks.filter(isPlayable);
@@ -536,7 +558,7 @@ export default function Home() {
 			return renderTracks(activeTracks);
 		}
 
-		if (filter === 'favorites') {
+		if (showFavorites) {
 			if (activeTracks.length === 0) {
 				return (
 					<div className="space-y-3 py-10 text-center">
@@ -553,6 +575,14 @@ export default function Home() {
 				);
 			}
 			return renderTracks(activeTracks);
+		}
+
+		if (showHome) {
+			if (chartQuery.isLoading) return renderSkeletons();
+			if (chartQuery.isError) return renderError(() => chartQuery.refetch());
+			return activeTracks.length === 0
+				? renderEmpty('No chart tracks available right now.')
+				: renderTracks(activeTracks);
 		}
 
 		if (!debouncedQuery) {
@@ -624,7 +654,176 @@ export default function Home() {
 		? `drill-${drillDown.kind}-${
 				drillDown.kind === 'artist' ? drillDown.artist.id : drillDown.album.id
 			}-${view}`
-		: `${filter}-${view}`;
+		: isMobile
+			? `${tab}-${filter}-${view}`
+			: `${filter}-${view}`;
+
+	const viewToggle = (
+		<div
+			className="flex shrink-0 rounded-full bg-muted p-1"
+			role="group"
+			aria-label="Results view">
+			<button
+				type="button"
+				aria-label="List view"
+				aria-pressed={view === 'list'}
+				onClick={() => changeView('list')}
+				className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+					view === 'list'
+						? 'bg-background text-foreground shadow-sm'
+						: 'text-muted-foreground hover:text-foreground'
+				}`}>
+				<List className="h-4 w-4" aria-hidden="true" />
+			</button>
+			<button
+				type="button"
+				aria-label="Grid view"
+				aria-pressed={view === 'grid'}
+				onClick={() => changeView('grid')}
+				className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+					view === 'grid'
+						? 'bg-background text-foreground shadow-sm'
+						: 'text-muted-foreground hover:text-foreground'
+				}`}>
+				<LayoutGrid className="h-4 w-4" aria-hidden="true" />
+			</button>
+		</div>
+	);
+
+	// On mobile Favorites is a tab, so its chip only exists on desktop.
+	const visibleFilters = isMobile
+		? FILTERS.filter(({ value }) => value !== 'favorites')
+		: FILTERS;
+
+	const filterChips = (
+		<div
+			className="flex flex-1 flex-wrap gap-2"
+			role="group"
+			aria-label="Filter search results">
+			{visibleFilters.map(({ value, label }) => (
+				<button
+					key={value}
+					type="button"
+					aria-pressed={filter === value}
+					onClick={() => changeFilter(value)}
+					className={`shrink-0 rounded-full px-3 py-2 text-sm sm:px-4 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+						filter === value
+							? 'bg-primary text-primary-foreground'
+							: 'bg-muted text-muted-foreground hover:text-foreground'
+					}`}>
+					<span className="flex items-center gap-1.5">
+						{value === 'favorites' && (
+							<Heart
+								className={`h-4 w-4 ${
+									filter === value ? 'fill-current' : ''
+								}`}
+								aria-hidden="true"
+							/>
+						)}
+						{label}
+						{value === 'favorites' && favorites.length > 0 && (
+							<span
+								className={`rounded-full px-1.5 text-xs font-semibold ${
+									filter === value
+										? 'bg-primary-foreground/20'
+										: 'bg-background text-muted-foreground'
+								}`}>
+								{favorites.length}
+							</span>
+						)}
+					</span>
+				</button>
+			))}
+		</div>
+	);
+
+	const results = (
+		<div key={resultsKey} className="animate-in fade-in-0 duration-200">
+			{renderResults()}
+		</div>
+	);
+
+	if (isMobile) {
+		return (
+			<div className="space-y-4 px-4 pt-2">
+				{tab === 'home' && (
+					<>
+						<div className="flex items-center justify-between gap-2">
+							<h2 className="text-lg font-semibold">Top tracks</h2>
+							{viewToggle}
+						</div>
+						<button
+							type="button"
+							onClick={() => setTab('favorites')}
+							className="flex w-full items-center gap-3 rounded-2xl border border-border bg-muted/50 p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+							<span
+								className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white"
+								style={{ background: 'var(--waves-gradient)' }}>
+								<Heart className="h-5 w-5 fill-current" aria-hidden="true" />
+							</span>
+							<span className="min-w-0 flex-1">
+								<span className="block text-sm font-semibold">
+									Your favorites
+								</span>
+								<span className="block truncate text-xs text-muted-foreground">
+									{favorites.length === 0
+										? 'Songs you heart will live here'
+										: `${favorites.length} saved ${favorites.length === 1 ? 'song' : 'songs'}`}
+								</span>
+							</span>
+						</button>
+						{results}
+					</>
+				)}
+
+				{tab === 'search' && (
+					<>
+						<Input
+							className="h-12"
+							placeholder="Search songs, artists, or albums"
+							aria-label="Search songs, artists, or albums"
+							value={query}
+							onChange={e => {
+								setQuery(e.target.value);
+								setDrillDown(null);
+							}}
+						/>
+						<div className="flex items-start gap-2">
+							{filterChips}
+							{viewToggle}
+						</div>
+						{drillHeader}
+						{results}
+					</>
+				)}
+
+				{tab === 'favorites' && (
+					<>
+						<div className="flex items-center justify-between gap-2">
+							<h2 className="text-lg font-semibold">
+								Favorites
+								{favorites.length > 0 && (
+									<span className="ml-2 text-sm font-normal text-muted-foreground">
+										{favorites.length}
+									</span>
+								)}
+							</h2>
+							{viewToggle}
+						</div>
+						{results}
+					</>
+				)}
+
+				<MobileTabBar
+					activeTab={tab}
+					onChange={nextTab => {
+						setTab(nextTab);
+						setDrillDown(null);
+					}}
+				/>
+			</div>
+		);
+	}
 
 	return (
 		<div className="xs:px-6 space-y-4 md:p-6">
@@ -640,82 +839,13 @@ export default function Home() {
 			/>
 
 			<div className="flex items-start gap-2">
-				<div
-					className="flex flex-1 flex-wrap gap-2"
-					role="group"
-					aria-label="Filter search results">
-					{FILTERS.map(({ value, label }) => (
-						<button
-							key={value}
-							type="button"
-							aria-pressed={filter === value}
-							onClick={() => changeFilter(value)}
-							className={`shrink-0 rounded-full px-3 py-2 text-sm sm:px-4 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-								filter === value
-									? 'bg-primary text-primary-foreground'
-									: 'bg-muted text-muted-foreground hover:text-foreground'
-							}`}>
-							<span className="flex items-center gap-1.5">
-								{value === 'favorites' && (
-									<Heart
-										className={`h-4 w-4 ${
-											filter === value ? 'fill-current' : ''
-										}`}
-										aria-hidden="true"
-									/>
-								)}
-								{label}
-								{value === 'favorites' && favorites.length > 0 && (
-									<span
-										className={`rounded-full px-1.5 text-xs font-semibold ${
-											filter === value
-												? 'bg-primary-foreground/20'
-												: 'bg-background text-muted-foreground'
-										}`}>
-										{favorites.length}
-									</span>
-								)}
-							</span>
-						</button>
-					))}
-				</div>
-
-				<div
-					className="flex shrink-0 rounded-full bg-muted p-1"
-					role="group"
-					aria-label="Results view">
-					<button
-						type="button"
-						aria-label="List view"
-						aria-pressed={view === 'list'}
-						onClick={() => changeView('list')}
-						className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-							view === 'list'
-								? 'bg-background text-foreground shadow-sm'
-								: 'text-muted-foreground hover:text-foreground'
-						}`}>
-						<List className="h-4 w-4" aria-hidden="true" />
-					</button>
-					<button
-						type="button"
-						aria-label="Grid view"
-						aria-pressed={view === 'grid'}
-						onClick={() => changeView('grid')}
-						className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-							view === 'grid'
-								? 'bg-background text-foreground shadow-sm'
-								: 'text-muted-foreground hover:text-foreground'
-						}`}>
-						<LayoutGrid className="h-4 w-4" aria-hidden="true" />
-					</button>
-				</div>
+				{filterChips}
+				{viewToggle}
 			</div>
 
 			{drillHeader}
 
-			<div key={resultsKey} className="animate-in fade-in-0 duration-200">
-				{renderResults()}
-			</div>
+			{results}
 		</div>
 	);
 }

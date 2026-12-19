@@ -21,6 +21,7 @@ import {
 	lerp,
 	MAX_SPRING_VELOCITY,
 	MINI_PLAYER_HEIGHT,
+	MOBILE_TAB_BAR_CLEARANCE,
 	rangeProgress,
 	stepSpring,
 	type MobilePlayerViewport
@@ -169,6 +170,7 @@ export function PlayerMobile() {
 	const backdropRef = useRef<HTMLDivElement | null>(null);
 	const gradientRef = useRef<HTMLDivElement | null>(null);
 	const miniStripRef = useRef<HTMLDivElement | null>(null);
+	const dividerRef = useRef<HTMLDivElement | null>(null);
 	const coverRef = useRef<HTMLButtonElement | null>(null);
 	const metadataRef = useRef<HTMLDivElement | null>(null);
 	const titleRef = useRef<HTMLParagraphElement | null>(null);
@@ -196,7 +198,10 @@ export function PlayerMobile() {
 		const safe = safeAreaRef.current;
 		const geometry = getMobilePlayerGeometry(expansion, vp);
 		const expanded = getMobilePlayerGeometry(1, vp);
-		const travel = Math.max(vp.height - MINI_PLAYER_HEIGHT - safe.bottom, 1);
+		const travel = Math.max(
+			vp.height - MINI_PLAYER_HEIGHT - safe.bottom - MOBILE_TAB_BAR_CLEARANCE,
+			1
+		);
 		const target = targetRef.current;
 		const dragging = (dragRef.current?.maxDistance ?? 0) >= 8;
 		const cache = interactivityRef.current;
@@ -205,6 +210,18 @@ export function PlayerMobile() {
 		if (container) {
 			container.dataset.expansion = expansion.toFixed(3);
 			container.style.transform = `translate3d(0, ${(1 - expansion) * travel}px, 0)`;
+			// The sheet is viewport-height and opaque, so clip it to
+			// the visible strip while collapsed: the mini-player plus
+			// its 1px divider sit full-width directly above the tabs,
+			// forming one bottom unit instead of covering the tabs.
+			// The divider is painted on the sheet (z-50) overlapping
+			// the tab bar's top row, so no transparent strip can show
+			// through between player and tabs at fractional device
+			// pixel ratios. The clip opens fully as the sheet expands
+			// to fullscreen.
+			const bottomClip =
+				(1 - expansion) * (vp.height - MINI_PLAYER_HEIGHT - 1);
+			container.style.clipPath = `inset(0 0px ${bottomClip}px 0px round 0px)`;
 		}
 
 		const backdrop = backdropRef.current;
@@ -224,6 +241,14 @@ export function PlayerMobile() {
 		if (miniStripRef.current) {
 			miniStripRef.current.style.opacity = String(
 				1 - rangeProgress(expansion, 0, 0.25)
+			);
+		}
+
+		if (dividerRef.current) {
+			// The divider belongs to the collapsed unit only; fade it
+			// out immediately as the sheet starts expanding.
+			dividerRef.current.style.opacity = String(
+				1 - rangeProgress(expansion, 0, 0.15)
 			);
 		}
 
@@ -689,7 +714,10 @@ export function PlayerMobile() {
 	);
 
 	const travelDistance = Math.max(
-		viewport.height - MINI_PLAYER_HEIGHT - safeArea.bottom,
+		viewport.height -
+			MINI_PLAYER_HEIGHT -
+			safeArea.bottom -
+			MOBILE_TAB_BAR_CLEARANCE,
 		1
 	);
 	const expandedGeometry = getMobilePlayerGeometry(1, viewport);
@@ -967,7 +995,7 @@ export function PlayerMobile() {
 				data-testid="mobile-player"
 				data-expansion={initialExpansion.toFixed(3)}
 				aria-label="Music player"
-				className={`fixed inset-x-0 bottom-0 z-50 select-none overflow-hidden rounded-t-[20px] border-t border-border bg-background text-foreground shadow-[0_-12px_32px_rgb(0_0_0/0.25)] ${
+				className={`fixed inset-x-0 bottom-0 z-50 select-none overflow-hidden border-t border-border bg-background text-foreground shadow-[0_-12px_32px_rgb(0_0_0/0.25)] ${
 					currentTrack ? 'cursor-grab' : ''
 				}`}
 				style={containerStyle}
@@ -991,6 +1019,22 @@ export function PlayerMobile() {
 					className="absolute inset-x-0 top-0 z-30 h-1 bg-muted">
 					<MiniProgressStrip />
 				</div>
+
+				{/* Solid 1px divider between collapsed player and tabs,
+				    painted on the sheet so it overlaps the tab bar's top
+				    row: a visible white/gray line, never a transparent
+				    gap. Fades out as the sheet expands. */}
+				<div
+					ref={dividerRef}
+					aria-hidden="true"
+					data-testid="mobile-player-divider"
+					className="pointer-events-none absolute inset-x-0 z-30 h-px bg-gray-400 dark:bg-white/50"
+					style={{
+						// -1 for the sheet's own 1px top border, so the
+						// divider lands inside the clipped visible strip.
+						top: MINI_PLAYER_HEIGHT - 1
+					}}
+				/>
 
 				{swipePreview && (
 					<>

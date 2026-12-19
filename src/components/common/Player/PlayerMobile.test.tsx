@@ -60,6 +60,19 @@ describe('PlayerMobile', () => {
 		document.body.style.overflow = '';
 	});
 
+	it('paints a solid divider on the sheet bottom edge above the tabs', () => {
+		render(<PlayerMobile />);
+
+		// The 1px divider lives on the player sheet (overlapping the
+		// tab bar's top row) in solid gray/white, so it reads as a
+		// visible line rather than a transparent gap on device.
+		const divider = screen.getByTestId('mobile-player-divider');
+		expect(divider.className).toContain('h-px');
+		expect(divider.className).toContain('bg-gray-400');
+		expect(divider.className).toContain('dark:bg-white/50');
+		expect(divider.style.top).toBe('67px');
+	});
+
 	it('renders one shared cover element and opens on tap', () => {
 		render(<PlayerMobile />);
 
@@ -105,10 +118,11 @@ describe('PlayerMobile', () => {
 			pointerId: 2,
 			isPrimary: true,
 			clientX: 120,
-			clientY: 412
+			clientY: 440.5
 		});
 
-		// 388px of the 776px travel distance is exactly halfway.
+		// 359.5px of the 719px travel distance (viewport minus mini
+		// player and the attached tab bar + divider) is exactly halfway.
 		expect(player).toHaveAttribute('data-expansion', '0.500');
 		expect(usePlayerStore.getState().isFullscreenOpen).toBe(false);
 
@@ -117,7 +131,7 @@ describe('PlayerMobile', () => {
 			isPrimary: true,
 			button: 0,
 			clientX: 120,
-			clientY: 412
+			clientY: 440.5
 		});
 		expect(usePlayerStore.getState().isFullscreenOpen).toBe(true);
 	});

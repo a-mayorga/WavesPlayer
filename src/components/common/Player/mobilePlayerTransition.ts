@@ -1,5 +1,17 @@
 export const MINI_PLAYER_HEIGHT = 68;
 
+/** Height of the bottom-attached mobile tab row (icon + label). */
+export const MOBILE_TAB_BAR_HEIGHT = 56;
+
+/**
+ * Vertical space reserved under the collapsed mini-player for the
+ * bottom-attached tab bar: the 56px tab row plus the 1px divider
+ * line between player and tabs. The mini-player and tab bar form
+ * one unit at the bottom edge; fullscreen covers both. Safe-area
+ * inset is added separately by the caller.
+ */
+export const MOBILE_TAB_BAR_CLEARANCE = MOBILE_TAB_BAR_HEIGHT + 1;
+
 export type MobilePlayerViewport = {
 	width: number;
 	height: number;

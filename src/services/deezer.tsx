@@ -30,6 +30,10 @@ export const searchTracks = async (
 	return fetchDeezerList<DeezerTrack>({ q: query, type: filter });
 };
 
+/** Deezer chart top tracks, shown on the mobile Home tab. */
+export const getChartTracks = async (): Promise<DeezerTrack[]> =>
+	fetchDeezerList<DeezerTrack>({ chart: 'tracks' });
+
 export const searchArtists = async (
 	query: string
 ): Promise<DeezerArtist[]> => {
