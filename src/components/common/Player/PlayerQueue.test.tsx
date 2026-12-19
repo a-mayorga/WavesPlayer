@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -96,6 +96,39 @@ describe('PlayerQueuePanel', () => {
 			<PlayerQueuePanel variant="mobile" open onClose={vi.fn()} />
 		);
 		expect(screen.getByText(/The queue is empty/)).toBeInTheDocument();
+	});
+
+	it('ignores the trailing click of the opening tap on the backdrop', () => {
+		// Regression: the mobile toggle opens on pointer-up, the
+		// backdrop mounts under the finger, and the same tap's click
+		// lands on it — closing the panel instantly (reported when
+		// opening Up next while playing from Favorites).
+		const onClose = vi.fn();
+		usePlayerStore
+			.getState()
+			.playQueue([makeTrack(1), makeTrack(2)], 0);
+
+		render(<PlayerQueuePanel variant="mobile" open onClose={onClose} />);
+
+		fireEvent.click(screen.getByTestId('queue-backdrop'));
+		expect(onClose).not.toHaveBeenCalled();
+		expect(screen.getByTestId('queue-panel')).toBeInTheDocument();
+	});
+
+	it('closes on a backdrop click after the opening guard window', () => {
+		const onClose = vi.fn();
+		const nowSpy = vi.spyOn(performance, 'now');
+		nowSpy.mockReturnValue(1_000);
+		usePlayerStore
+			.getState()
+			.playQueue([makeTrack(1), makeTrack(2)], 0);
+
+		render(<PlayerQueuePanel variant="mobile" open onClose={onClose} />);
+
+		nowSpy.mockReturnValue(1_000 + 500);
+		fireEvent.click(screen.getByTestId('queue-backdrop'));
+		expect(onClose).toHaveBeenCalledTimes(1);
+		nowSpy.mockRestore();
 	});
 
 	it('renders nothing when closed', () => {
