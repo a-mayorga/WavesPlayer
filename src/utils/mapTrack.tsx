@@ -7,6 +7,7 @@ export function mapDeezerToTrack(track: DeezerTrack): Track {
     title: track.title,
     artist: track.artist.name,
     album: track.album.title,
+    albumId: track.album.id,
     cover: track.album.cover_medium,
     previewUrl: track.preview,
     duration: track.duration,

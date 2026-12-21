@@ -35,6 +35,7 @@ The project is intentionally designed as an MVP. Rather than implementing authen
 - Swipeable mobile player: drag the bottom mini-player up into fullscreen, or drag back down to collapse it
 - Horizontal swipe in the fullscreen player for previous/next track (axis-locked against the collapse drag, incoming cover slides in, elastic resistance at queue ends)
 - Shared-element album cover that morphs continuously between thumbnail and large artwork in both directions
+- Dynamic cover color: the fullscreen player's ambient glow and a subtle mini-player/desktop tint are sampled from the current album artwork on a canvas (Deezer's cover CDN allows CORS reads), crossfading over ~600ms on track change — deep and saturated in the dark theme, a soft pastel wash in the light theme, with lightness/saturation clamped so text and controls keep their contrast on any cover. Grayscale artwork or a failed extraction falls back to the app's violet/blue gradient, palettes are cached per album, reduced-motion swaps instantly, and the waveform keeps the app gradient
 - Gesture snap based on drag distance and release velocity, plus tap-to-open
 - Single-tap play/pause that stays responsive during expand/collapse transitions
 - Accessible control labels, keyboard collapse with Escape, and reduced-motion support

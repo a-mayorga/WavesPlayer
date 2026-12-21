@@ -1,3 +1,4 @@
+import { CoverTint } from './CoverTint';
 import { PlayerDesktop } from './PlayerDesktop';
 import { PlayerMobile } from './PlayerMobile';
 import { useIsMobile } from '@/hooks/useMobile';
@@ -16,6 +17,8 @@ export function Player() {
 
 	return (
 		<footer className="fixed bottom-0 left-0 right-0 z-50 bg-background">
+			{/* Subtle cover-color tint under the desktop bar. */}
+			<CoverTint variant="mini" />
 			<PlayerDesktop />
 		</footer>
 	);

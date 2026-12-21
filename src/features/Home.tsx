@@ -203,6 +203,7 @@ export default function Home() {
 		duration: favorite.duration ?? 0,
 		artist: { name: favorite.artist },
 		album: {
+			id: favorite.albumId,
 			title: favorite.album ?? '',
 			cover_medium: favorite.cover
 		}

@@ -33,7 +33,7 @@ export function PlayerDesktop() {
 		'flex h-10 w-10 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 [@media(hover:hover)]:hover:bg-muted';
 
 	return (
-		<div className="flex items-center justify-between h-24 px-8 py-2">
+		<div className="relative flex items-center justify-between h-24 px-8 py-2">
 			<div className="flex items-center gap-4 w-1/4 min-w-0">
 				{currentTrack ? (
 					<img

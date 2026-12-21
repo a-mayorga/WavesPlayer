@@ -60,7 +60,8 @@ const isNonEmptyString = (value: unknown): value is string =>
 
 function parseTrack(value: unknown): Track | null {
 	if (!isRecord(value)) return null;
-	const { id, title, artist, album, cover, previewUrl, duration } = value;
+	const { id, title, artist, album, albumId, cover, previewUrl, duration } =
+		value;
 	if (
 		!isNonEmptyString(title) ||
 		!isNonEmptyString(artist) ||
@@ -77,6 +78,12 @@ function parseTrack(value: unknown): Track | null {
 		title,
 		artist,
 		album: isNonEmptyString(album) ? album : undefined,
+		albumId:
+			typeof albumId === 'number' &&
+			Number.isSafeInteger(albumId) &&
+			albumId > 0
+				? albumId
+				: undefined,
 		cover,
 		previewUrl,
 		duration:
