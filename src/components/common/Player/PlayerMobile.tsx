@@ -798,9 +798,9 @@ export function PlayerMobile() {
 			const incoming =
 				direction === 'next'
 					? // Repeat wraps manual next, so the incoming cover
-					// at the queue end is the first entry again.
-					(state.queue[state.queueIndex + 1] ?? state.queue[0])
-						?.track
+						// at the queue end is the first entry again.
+						(state.queue[state.queueIndex + 1] ?? state.queue[0])
+							?.track
 					: state.currentTime > PREVIOUS_RESTART_THRESHOLD_SECONDS
 						? state.currentTrack
 						: state.queue[state.queueIndex - 1]?.track;
