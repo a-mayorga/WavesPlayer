@@ -3,7 +3,9 @@ import { useEffect, useRef } from 'react';
 import {
 	clearPlayerSession,
 	loadPlayerSession,
+	loadRepeatMode,
 	savePlayerSession,
+	saveRepeatMode,
 	SESSION_PREVIEW_REFRESH_AFTER_MS,
 	type PlayerSession
 } from '@/components/common/Player/playerSession';
@@ -40,6 +42,8 @@ function persistNow() {
  * position, queue intact) and keep it persisted as playback evolves:
  * immediately on track/queue/play-state changes, throttled while the
  * position advances, and flushed when the page hides or unloads.
+ * The repeat-mode preference is restored and persisted alongside,
+ * under its own key so it outlives the session itself.
  */
 export function usePlayerSession() {
 	const restoredRef = useRef(false);
@@ -47,6 +51,10 @@ export function usePlayerSession() {
 	useEffect(() => {
 		if (restoredRef.current) return;
 		restoredRef.current = true;
+
+		// Repeat preference first: it applies even with no saved
+		// session to restore.
+		usePlayerStore.getState().setRepeatMode(loadRepeatMode());
 
 		const session = loadPlayerSession();
 		if (!session || usePlayerStore.getState().currentTrack) return;
@@ -104,6 +112,9 @@ export function usePlayerSession() {
 		};
 
 		const unsubscribe = usePlayerStore.subscribe((state, previous) => {
+			if (state.repeatMode !== previous.repeatMode) {
+				saveRepeatMode(state.repeatMode);
+			}
 			const structuralChange =
 				state.currentEntryId !== previous.currentEntryId ||
 				state.queue !== previous.queue ||

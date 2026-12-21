@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { FavoriteButton } from '@/components/common/FavoriteButton';
 import { PlayerProgress } from './PlayerProgress';
 import { PlayerQueuePanel } from './PlayerQueue';
+import { RepeatButton } from './RepeatButton';
 import { ShuffleButton } from './ShuffleButton';
 import { Slider } from '@/components/ui/slider';
 import {
@@ -60,9 +61,14 @@ export function PlayerDesktop() {
 			<div className="flex flex-col items-center gap-1 w-1/2">
 				{/* Same three-zone layout as fullscreen: equal side
 				    columns keep the transport group on the center axis,
-				    shuffle mirrored in the left zone. */}
+				    with the repeat + shuffle group mirrored in the left
+				    zone (favorite already sits with the track info). */}
 				<div className="grid w-full grid-cols-[1fr_auto_1fr] items-center">
 					<div className="flex items-center justify-end pr-2">
+						<RepeatButton
+							className={iconButtonClassName}
+							iconClassName="w-5 h-5"
+						/>
 						<ShuffleButton
 							className={iconButtonClassName}
 							iconClassName="w-5 h-5"

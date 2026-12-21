@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
 	loadPlayerSession,
+	loadRepeatMode,
 	savePlayerSession,
+	saveRepeatMode,
 	type PlayerSession
 } from '@/components/common/Player/playerSession';
 import { usePlayerStore } from '@/components/common/Player/player.store';
@@ -52,7 +54,8 @@ function resetStore() {
 		duration: 0,
 		progress: 0,
 		seekRequest: null,
-		isFullscreenOpen: false
+		isFullscreenOpen: false,
+		repeatMode: 'off'
 	});
 }
 
@@ -126,6 +129,37 @@ describe('usePlayerSession', () => {
 			usePlayerStore.getState().clearQueue();
 		});
 		expect(loadPlayerSession()).toBeNull();
+	});
+
+	it('restores the repeat preference even without a saved session', () => {
+		saveRepeatMode('one');
+		renderHook(() => usePlayerSession());
+
+		expect(usePlayerStore.getState().repeatMode).toBe('one');
+		expect(usePlayerStore.getState().currentTrack).toBeNull();
+	});
+
+	it('persists repeat changes and keeps them when the queue empties', () => {
+		renderHook(() => usePlayerSession());
+
+		act(() => {
+			usePlayerStore.getState().playQueue(makeSession().queue, 0);
+			usePlayerStore.getState().cycleRepeatMode();
+		});
+		expect(loadRepeatMode()).toBe('all');
+
+		act(() => {
+			usePlayerStore.getState().cycleRepeatMode();
+		});
+		expect(loadRepeatMode()).toBe('one');
+
+		// Emptying the queue clears the session, not the preference.
+		act(() => {
+			usePlayerStore.getState().clearQueue();
+		});
+		expect(loadPlayerSession()).toBeNull();
+		expect(loadRepeatMode()).toBe('one');
+		expect(usePlayerStore.getState().repeatMode).toBe('one');
 	});
 
 	it('flushes the position on pagehide', () => {

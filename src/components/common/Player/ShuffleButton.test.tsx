@@ -29,7 +29,8 @@ describe('ShuffleButton', () => {
 			duration: 30,
 			progress: 0,
 			seekRequest: null,
-			isFullscreenOpen: false
+			isFullscreenOpen: false,
+			repeatMode: 'off'
 		});
 	});
 
