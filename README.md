@@ -29,6 +29,7 @@ The project is intentionally designed as an MVP. Rather than implementing authen
 - Add-to-queue from search results without interrupting playback; unplayable previews are skipped automatically
 - Local favorites with heart toggles in search results (list and grid), the fullscreen and desktop players, and the queue panel; favorites persist in `localStorage` (no account or backend), play as their own queue, and stale signed preview URLs are refreshed from Deezer when the favorites view opens
 - Queue shuffle toggle in the fullscreen and desktop players and the "Up next" header: the current track keeps playing, the remaining queue is randomized, and turning shuffle off restores the original order at the current track; starting a new queue resets shuffle
+- Repeat toggle beside shuffle in the fullscreen and desktop players and the "Up next" header, cycling off → repeat all → repeat one: repeat-all wraps playback from the queue end back to its start (in shuffled order when shuffle is on, without reshuffling), repeat-one restarts the current track when it ends while a manual next still advances and wraps, and a broken preview still skips instead of looping. Repeat is a persisted preference: it survives new queues and reopening the app
 - Media Session API integration for lock screen and notification controls, including next/previous
 - Responsive layout with a mobile-first design
 - Swipeable mobile player: drag the bottom mini-player up into fullscreen, or drag back down to collapse it

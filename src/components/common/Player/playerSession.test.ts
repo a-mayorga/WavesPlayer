@@ -3,9 +3,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
 	clearPlayerSession,
 	loadPlayerSession,
+	loadRepeatMode,
 	parsePlayerSession,
+	parseRepeatMode,
 	PLAYER_SESSION_STORAGE_KEY,
+	REPEAT_MODE_STORAGE_KEY,
 	savePlayerSession,
+	saveRepeatMode,
 	type PlayerSession
 } from './playerSession';
 
@@ -92,5 +96,35 @@ describe('playerSession persistence', () => {
 		savePlayerSession(session);
 		clearPlayerSession();
 		expect(loadPlayerSession()).toBeNull();
+	});
+
+	it('persists the repeat preference under its own key', () => {
+		expect(loadRepeatMode()).toBe('off');
+
+		saveRepeatMode('all');
+		expect(loadRepeatMode()).toBe('all');
+		saveRepeatMode('one');
+		expect(loadRepeatMode()).toBe('one');
+		saveRepeatMode('off');
+		expect(loadRepeatMode()).toBe('off');
+
+		// Clearing the playback session leaves the preference alone.
+		saveRepeatMode('one');
+		savePlayerSession(session);
+		clearPlayerSession();
+		expect(loadPlayerSession()).toBeNull();
+		expect(loadRepeatMode()).toBe('one');
+	});
+
+	it('degrades an unrecognized repeat preference to off', () => {
+		expect(parseRepeatMode('all')).toBe('all');
+		expect(parseRepeatMode('one')).toBe('one');
+		expect(parseRepeatMode('off')).toBe('off');
+		expect(parseRepeatMode('sometimes')).toBe('off');
+		expect(parseRepeatMode(null)).toBe('off');
+		expect(parseRepeatMode(42)).toBe('off');
+
+		window.localStorage.setItem(REPEAT_MODE_STORAGE_KEY, '{corrupt');
+		expect(loadRepeatMode()).toBe('off');
 	});
 });

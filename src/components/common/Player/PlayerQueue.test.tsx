@@ -25,7 +25,8 @@ describe('PlayerQueuePanel', () => {
 			duration: 0,
 			progress: 0,
 			seekRequest: null,
-			isFullscreenOpen: false
+			isFullscreenOpen: false,
+			repeatMode: 'off'
 		});
 	});
 

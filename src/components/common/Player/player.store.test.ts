@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
+	nextRepeatMode,
+	selectHasNext,
 	shuffleEntries,
 	usePlayerStore,
 	type Track
@@ -25,7 +27,8 @@ describe('usePlayerStore', () => {
 			isFullscreenOpen: false,
 			queue: [],
 			queueIndex: -1,
-			currentEntryId: null
+			currentEntryId: null,
+			repeatMode: 'off'
 		});
 	});
 
@@ -137,7 +140,8 @@ describe('usePlayerStore shuffle', () => {
 			duration: 0,
 			progress: 0,
 			seekRequest: null,
-			isFullscreenOpen: false
+			isFullscreenOpen: false,
+			repeatMode: 'off'
 		});
 	});
 
@@ -380,7 +384,8 @@ describe('usePlayerStore queue', () => {
 			duration: 0,
 			progress: 0,
 			seekRequest: null,
-			isFullscreenOpen: false
+			isFullscreenOpen: false,
+			repeatMode: 'off'
 		});
 	});
 
@@ -572,7 +577,8 @@ describe('usePlayerStore session restore', () => {
 			duration: 0,
 			progress: 0,
 			seekRequest: null,
-			isFullscreenOpen: false
+			isFullscreenOpen: false,
+			repeatMode: 'off'
 		});
 	});
 
@@ -596,5 +602,245 @@ describe('usePlayerStore session restore', () => {
 		usePlayerStore.setState({ currentTime: 1 });
 		usePlayerStore.getState().previous();
 		expect(usePlayerStore.getState().currentTrack?.id).toBe(1);
+	});
+});
+
+describe('usePlayerStore repeat', () => {
+	const queueIds = () =>
+		usePlayerStore.getState().queue.map(entry => entry.track.id);
+
+	beforeEach(() => {
+		usePlayerStore.setState({
+			currentTrack: null,
+			queue: [],
+			originalQueue: [],
+			isShuffleOn: false,
+			repeatMode: 'off',
+			queueIndex: -1,
+			currentEntryId: null,
+			isPlaying: false,
+			currentTime: 0,
+			duration: 0,
+			progress: 0,
+			seekRequest: null,
+			isFullscreenOpen: false
+		});
+	});
+
+	it('cycles off -> all -> one -> off', () => {
+		expect(nextRepeatMode('off')).toBe('all');
+		expect(nextRepeatMode('all')).toBe('one');
+		expect(nextRepeatMode('one')).toBe('off');
+
+		const { cycleRepeatMode } = usePlayerStore.getState();
+		cycleRepeatMode();
+		expect(usePlayerStore.getState().repeatMode).toBe('all');
+		cycleRepeatMode();
+		expect(usePlayerStore.getState().repeatMode).toBe('one');
+		cycleRepeatMode();
+		expect(usePlayerStore.getState().repeatMode).toBe('off');
+	});
+
+	it('repeat-all wraps autoplay and manual next to the queue start', () => {
+		usePlayerStore
+			.getState()
+			.playQueue([makeTrack(1), makeTrack(2), makeTrack(3)], 2);
+		usePlayerStore.getState().setRepeatMode('all');
+
+		expect(usePlayerStore.getState().handleTrackEnded()).toBe(true);
+		expect(usePlayerStore.getState()).toMatchObject({
+			queueIndex: 0,
+			isPlaying: true,
+			currentTime: 0
+		});
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(1);
+
+		// Manual next at the end wraps too, preserving pause.
+		usePlayerStore.getState().jumpTo(2);
+		usePlayerStore.getState().pause();
+		expect(usePlayerStore.getState().next()).toBe(true);
+		expect(usePlayerStore.getState()).toMatchObject({
+			queueIndex: 0,
+			isPlaying: false
+		});
+	});
+
+	it('repeat-all wraps in shuffled order without reshuffling', () => {
+		usePlayerStore
+			.getState()
+			.playQueue(
+				[1, 2, 3, 4, 5, 6].map(id => makeTrack(id)),
+				1
+			);
+		// Deterministic shuffle: effective order becomes 1, 2, 4, 5, 6, 3.
+		usePlayerStore.getState().toggleShuffle(() => 0);
+		usePlayerStore.getState().setRepeatMode('all');
+		expect(queueIds()).toEqual([1, 2, 4, 5, 6, 3]);
+
+		usePlayerStore.getState().jumpTo(5); // track 3, end of shuffled order
+		expect(usePlayerStore.getState().handleTrackEnded()).toBe(true);
+		// Wraps to the start of the same shuffled sequence.
+		expect(usePlayerStore.getState().queueIndex).toBe(0);
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(1);
+		expect(queueIds()).toEqual([1, 2, 4, 5, 6, 3]);
+		expect(usePlayerStore.getState().isShuffleOn).toBe(true);
+
+		// And playback continues through that same order again.
+		expect(usePlayerStore.getState().next()).toBe(true);
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(2);
+		expect(usePlayerStore.getState().next()).toBe(true);
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(4);
+	});
+
+	it('repeat-one restarts the same track when it ends or is scrubbed to the end', () => {
+		usePlayerStore
+			.getState()
+			.playQueue([makeTrack(1), makeTrack(2)], 0);
+		usePlayerStore.getState().setRepeatMode('one');
+		const entryId = usePlayerStore.getState().currentEntryId;
+		usePlayerStore.setState({ currentTime: 29, duration: 30, progress: 96 });
+
+		expect(usePlayerStore.getState().handleTrackEnded()).toBe(true);
+		expect(usePlayerStore.getState()).toMatchObject({
+			queueIndex: 0,
+			currentEntryId: entryId,
+			isPlaying: true,
+			currentTime: 0,
+			progress: 0,
+			seekRequest: { time: 0 }
+		});
+
+		// Scrubbing to the exact end while playing restarts it too.
+		usePlayerStore.setState({ currentTime: 20, duration: 30 });
+		usePlayerStore.getState().seekTo(30);
+		expect(usePlayerStore.getState()).toMatchObject({
+			queueIndex: 0,
+			isPlaying: true,
+			currentTime: 0,
+			seekRequest: { time: 0 }
+		});
+
+		// Scrubbing to the end while paused stays a deliberate stop.
+		usePlayerStore.getState().pause();
+		usePlayerStore.setState({ currentTime: 20, duration: 30 });
+		usePlayerStore.getState().seekTo(30);
+		expect(usePlayerStore.getState()).toMatchObject({
+			queueIndex: 0,
+			isPlaying: false,
+			currentTime: 30
+		});
+	});
+
+	it('manual next overrides repeat-one and wraps at the queue end', () => {
+		usePlayerStore
+			.getState()
+			.playQueue([makeTrack(1), makeTrack(2), makeTrack(3)], 0);
+		usePlayerStore.getState().setRepeatMode('one');
+
+		expect(usePlayerStore.getState().next()).toBe(true);
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(2);
+
+		usePlayerStore.getState().jumpTo(2);
+		expect(selectHasNext(usePlayerStore.getState())).toBe(true);
+		expect(usePlayerStore.getState().next()).toBe(true);
+		expect(usePlayerStore.getState()).toMatchObject({
+			queueIndex: 0,
+			isPlaying: true
+		});
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(1);
+	});
+
+	it('a single track repeats under all and one, and manual next restarts it', () => {
+		usePlayerStore.getState().playQueue([makeTrack(1)], 0);
+		expect(selectHasNext(usePlayerStore.getState())).toBe(false);
+		expect(usePlayerStore.getState().next()).toBe(false);
+
+		usePlayerStore.getState().setRepeatMode('all');
+		expect(selectHasNext(usePlayerStore.getState())).toBe(true);
+		usePlayerStore.setState({ currentTime: 29, duration: 30 });
+		expect(usePlayerStore.getState().handleTrackEnded()).toBe(true);
+		expect(usePlayerStore.getState()).toMatchObject({
+			queueIndex: 0,
+			isPlaying: true,
+			currentTime: 0,
+			seekRequest: { time: 0 }
+		});
+
+		usePlayerStore.getState().setRepeatMode('one');
+		usePlayerStore.setState({ currentTime: 12, duration: 30 });
+		expect(usePlayerStore.getState().next()).toBe(true);
+		expect(usePlayerStore.getState()).toMatchObject({
+			queueIndex: 0,
+			currentTime: 0,
+			seekRequest: { time: 0 }
+		});
+	});
+
+	it('error-skip overrides repeat-one and never restarts a broken entry', () => {
+		usePlayerStore
+			.getState()
+			.playQueue([makeTrack(1), makeTrack(2), makeTrack(3)], 0);
+		usePlayerStore.getState().setRepeatMode('one');
+
+		// Mid-queue: a broken preview skips forward instead of repeating.
+		expect(usePlayerStore.getState().handlePlaybackError()).toBe(true);
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(2);
+
+		// At the end of a multi-entry queue it wraps like manual next;
+		// the audio engine cap bounds a queue of broken previews.
+		usePlayerStore.getState().jumpTo(2);
+		expect(usePlayerStore.getState().handlePlaybackError()).toBe(true);
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(1);
+
+		// A single broken entry has nowhere to skip to under either
+		// repeat mode, so it stops instead of retrying itself.
+		usePlayerStore.getState().playQueue([makeTrack(9)], 0);
+		usePlayerStore.getState().setRepeatMode('one');
+		expect(usePlayerStore.getState().handlePlaybackError()).toBe(false);
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(9);
+		usePlayerStore.getState().setRepeatMode('all');
+		expect(usePlayerStore.getState().handlePlaybackError()).toBe(false);
+	});
+
+	it('previous never wraps, even under repeat-all', () => {
+		usePlayerStore
+			.getState()
+			.playQueue([makeTrack(1), makeTrack(2)], 0);
+		usePlayerStore.getState().setRepeatMode('all');
+		usePlayerStore.setState({ currentTime: 1, duration: 30 });
+
+		usePlayerStore.getState().previous();
+		expect(usePlayerStore.getState()).toMatchObject({
+			queueIndex: 0,
+			currentTime: 0,
+			seekRequest: { time: 0 }
+		});
+	});
+
+	it('keeps the repeat mode across new queues, clear and session restore', () => {
+		usePlayerStore.getState().setRepeatMode('one');
+
+		// New queue from search / favorites / chart: shuffle resets,
+		// repeat (a preference) does not.
+		usePlayerStore
+			.getState()
+			.playQueue([makeTrack(1), makeTrack(2)], 0);
+		expect(usePlayerStore.getState().repeatMode).toBe('one');
+
+		usePlayerStore.getState().setTrack(makeTrack(3));
+		expect(usePlayerStore.getState().repeatMode).toBe('one');
+
+		usePlayerStore.getState().clearQueue();
+		expect(usePlayerStore.getState().repeatMode).toBe('one');
+
+		usePlayerStore.getState().restoreSession({
+			version: 1,
+			savedAt: Date.now(),
+			queue: [makeTrack(4), makeTrack(5)],
+			queueIndex: 0,
+			position: 0,
+			duration: 30
+		});
+		expect(usePlayerStore.getState().repeatMode).toBe('one');
 	});
 });

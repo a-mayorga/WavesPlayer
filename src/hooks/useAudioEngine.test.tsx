@@ -63,7 +63,8 @@ describe('useAudioEngine', () => {
 			isFullscreenOpen: false,
 			queue: [],
 			queueIndex: -1,
-			currentEntryId: null
+			currentEntryId: null,
+			repeatMode: 'off'
 		});
 	});
 
@@ -254,7 +255,8 @@ describe('useAudioEngine queue autoplay and error skipping', () => {
 			duration: 30,
 			progress: 0,
 			seekRequest: null,
-			isFullscreenOpen: false
+			isFullscreenOpen: false,
+			repeatMode: 'off'
 		});
 	});
 
@@ -382,5 +384,79 @@ describe('useAudioEngine queue autoplay and error skipping', () => {
 		expect(audio.src).toBe('https://example.com/2.mp3');
 		expect(audio.play).not.toHaveBeenCalled();
 		expect(usePlayerStore.getState().isPlaying).toBe(false);
+	});
+
+	it('restarts the same preview when it ends under repeat-one', () => {
+		renderHook(() => useAudioEngine());
+		const audio = getAudio();
+
+		act(() => {
+			usePlayerStore
+				.getState()
+				.playQueue([makeTrack(1), makeTrack(2)], 0);
+			usePlayerStore.getState().setRepeatMode('one');
+		});
+		audio.currentTime = 30;
+		audio.play.mockClear();
+
+		act(() => {
+			audio.dispatch('ended');
+		});
+
+		// Same entry, seeked back to zero and playing again.
+		expect(usePlayerStore.getState()).toMatchObject({
+			queueIndex: 0,
+			isPlaying: true,
+			currentTime: 0
+		});
+		expect(audio.src).toBe('https://example.com/1.mp3');
+		expect(audio.currentTime).toBe(0);
+		expect(audio.play).toHaveBeenCalled();
+	});
+
+	it('caps error skips even when repeat-all wraps a broken queue', () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		renderHook(() => useAudioEngine());
+		const audio = getAudio();
+
+		act(() => {
+			usePlayerStore
+				.getState()
+				.playQueue([makeTrack(1), makeTrack(2), makeTrack(3)], 0);
+			usePlayerStore.getState().setRepeatMode('all');
+		});
+
+		// Every preview is broken: skips wrap around the queue, but
+		// the consecutive-skip cap still stops playback.
+		for (let i = 0; i < 8; i++) {
+			act(() => {
+				audio.dispatch('error');
+			});
+		}
+
+		expect(usePlayerStore.getState()).toMatchObject({
+			queueIndex: 2,
+			isPlaying: false
+		});
+	});
+
+	it('stops instead of looping a single broken preview under repeat-one', () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		renderHook(() => useAudioEngine());
+		const audio = getAudio();
+
+		act(() => {
+			usePlayerStore.getState().playQueue([makeTrack(1)], 0);
+			usePlayerStore.getState().setRepeatMode('one');
+		});
+
+		act(() => {
+			audio.dispatch('error');
+		});
+
+		expect(usePlayerStore.getState()).toMatchObject({
+			queueIndex: 0,
+			isPlaying: false
+		});
 	});
 });

@@ -31,6 +31,17 @@ export type SeekRequest = {
   time: number;
 };
 
+/**
+ * Repeat mode, cycled off -> all -> one -> off. Unlike shuffle it
+ * is a preference: starting a new queue keeps it, and it persists
+ * across sessions (see playerSession).
+ */
+export type RepeatMode = "off" | "all" | "one";
+
+/** The mode one toggle press moves to from `mode`. */
+export const nextRepeatMode = (mode: RepeatMode): RepeatMode =>
+  mode === "off" ? "all" : mode === "all" ? "one" : "off";
+
 /** Pressing previous after this many seconds restarts the track. */
 export const PREVIOUS_RESTART_THRESHOLD_SECONDS = 3;
 
@@ -97,6 +108,14 @@ type PlayerState = {
    * off.
    */
   isShuffleOn: boolean;
+  /**
+   * Repeat preference. "all" wraps playback (autoplay and manual
+   * next) from the queue end back to its start in the effective
+   * (possibly shuffled) order, without reshuffling on wrap. "one"
+   * restarts the current track when it ends, while a manual next
+   * still advances — and wraps at the queue end, like "all".
+   */
+  repeatMode: RepeatMode;
   /** Index into `queue` (the effective order), or -1 when empty. */
   queueIndex: number;
   /** Entry id of the current track; changes even for duplicate tracks. */
@@ -130,19 +149,33 @@ type PlayerState = {
    * again in original order.
    */
   toggleShuffle: (random?: RandomSource) => void;
-  /** Advance to the next queue entry. Returns false at the queue end. */
+  /** Cycle repeat off -> all -> one -> off. */
+  cycleRepeatMode: () => void;
+  /** Set the repeat mode directly (session/preference restore). */
+  setRepeatMode: (mode: RepeatMode) => void;
+  /**
+   * Advance to the next queue entry, preserving play/pause. At the
+   * queue end this wraps to the start when repeat is "all" or
+   * "one" (manual next overrides repeat-one); with repeat off it
+   * returns false and stays put.
+   */
   next: () => boolean;
   previous: () => void;
   /**
-   * The current preview finished. Advances and plays the next entry
-   * when there is one; returns false at the end of the queue so the
-   * audio engine can settle into the clean ended state.
+   * The current preview finished. Repeat-one restarts the same
+   * track; otherwise advances and plays the next entry, wrapping
+   * to the queue start under repeat-all. Returns false at the end
+   * of the queue with repeat off so the audio engine can settle
+   * into the clean ended state.
    */
   handleTrackEnded: () => boolean;
   /**
    * The current preview failed to load or play. Skips to the next
-   * entry when there is one; returns false when there is nowhere to
-   * skip to. The audio engine caps consecutive skips.
+   * entry — error-skip overrides repeat-one, so a broken preview
+   * never restarts itself — wrapping at the queue end under repeat
+   * all/one when another entry exists. Returns false when there is
+   * nowhere to skip to. The audio engine caps consecutive skips,
+   * so even a queue of broken previews cannot loop forever.
    */
   handlePlaybackError: () => boolean;
   play: () => void;
@@ -192,11 +225,49 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     isShuffleOn: false,
   });
 
-  const advance = (isPlaying: boolean): boolean => {
-    const { queue, queueIndex } = get();
-    if (queueIndex < 0 || queueIndex >= queue.length - 1) return false;
-    loadEntry(queue, queueIndex + 1, isPlaying);
+  /**
+   * Restart the current entry from zero. The entry identity does
+   * not change, so the audio engine would not reload it; a seek
+   * request to 0 is what actually replays the preview (and the
+   * engine plays again because the target is before the end).
+   */
+  const restartCurrent = (isPlaying: boolean): boolean => {
+    const { currentTrack, seekRequest } = get();
+    if (!currentTrack) return false;
+    set({
+      isPlaying,
+      currentTime: 0,
+      progress: 0,
+      seekRequest: { id: (seekRequest?.id ?? 0) + 1, time: 0 },
+    });
     return true;
+  };
+
+  /**
+   * Move to the following entry in the effective order. With
+   * `wrap`, the queue end wraps back to its start — in the same
+   * effective order, so a shuffled queue repeats its shuffled
+   * sequence instead of reshuffling. Wrapping a one-entry queue
+   * restarts that entry.
+   */
+  const advance = (isPlaying: boolean, wrap: boolean): boolean => {
+    const { queue, queueIndex } = get();
+    if (queueIndex < 0 || queueIndex >= queue.length) return false;
+    if (queueIndex < queue.length - 1) {
+      loadEntry(queue, queueIndex + 1, isPlaying);
+      return true;
+    }
+    if (!wrap) return false;
+    if (queue.length === 1) return restartCurrent(isPlaying);
+    loadEntry(queue, 0, isPlaying);
+    return true;
+  };
+
+  /** A preview reached its end (autoplay or scrub-to-end). */
+  const trackEnded = (): boolean => {
+    const { repeatMode } = get();
+    if (repeatMode === "one") return restartCurrent(true);
+    return advance(true, repeatMode === "all");
   };
 
   return {
@@ -204,6 +275,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     queue: [],
     originalQueue: [],
     isShuffleOn: false,
+    repeatMode: "off",
     queueIndex: -1,
     currentEntryId: null,
     isPlaying: false,
@@ -241,6 +313,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         seekRequest: position > 0 ? { id: 1, time: position } : null,
         isFullscreenOpen: false,
         // Shuffle is not persisted: a restored queue is unshuffled.
+        // Repeat is a persisted preference restored separately, so
+        // it is left untouched here.
         ...freshOrder(queue),
       });
     },
@@ -402,7 +476,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       loadEntry(queue, index, true);
     },
 
-    next: () => advance(get().isPlaying),
+    cycleRepeatMode: () =>
+      set({ repeatMode: nextRepeatMode(get().repeatMode) }),
+
+    setRepeatMode: (mode) => set({ repeatMode: mode }),
+
+    // Manual next always advances: repeat-one only governs what
+    // happens when a track ends on its own, so next wraps at the
+    // queue end under both repeat modes.
+    next: () => advance(get().isPlaying, get().repeatMode !== "off"),
 
     previous: () => {
       const { queue, queueIndex, currentTime, isPlaying, seekRequest } =
@@ -424,9 +506,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       loadEntry(queue, queueIndex - 1, isPlaying);
     },
 
-    handleTrackEnded: () => advance(true),
+    handleTrackEnded: () => trackEnded(),
 
-    handlePlaybackError: () => advance(true),
+    handlePlaybackError: () => {
+      const { queue, repeatMode } = get();
+      // Never wrap onto the same (broken) entry: with one entry
+      // there is nowhere to skip to, so playback stops instead of
+      // retrying the dead preview. Multi-entry queues may wrap;
+      // the audio engine's consecutive-skip cap bounds that loop.
+      return advance(true, repeatMode !== "off" && queue.length > 1);
+    },
 
     play: () => set({ isPlaying: true }),
     pause: () => set({ isPlaying: false }),
@@ -454,11 +543,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const reachedEnd = duration > 0 && target >= duration;
 
       // Scrubbing to the exact end while playing behaves like the
-      // preview ending: advance to the next queue entry when there
-      // is one. loadEntry clears the seek request, so the audio
-      // element never seeks the old track to its end and cannot fire
-      // a second `ended` that would skip another track.
-      if (reachedEnd && isPlaying && advance(true)) {
+      // preview ending: repeat-one restarts the track, otherwise
+      // advance (wrapping under repeat-all). loadEntry clears the
+      // seek request, so the audio element never seeks the old
+      // track to its end and cannot fire a second `ended` that
+      // would skip another track; a repeat-one restart replaces it
+      // with a seek to zero.
+      if (reachedEnd && isPlaying && trackEnded()) {
         return;
       }
 
@@ -488,6 +579,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   };
 });
 
-/** Whether a next queue entry exists after the current one. */
+/**
+ * Whether manual next can do anything: a following entry exists,
+ * or repeat (all or one) wraps/restarts at the queue end. Drives
+ * the next buttons in every player surface.
+ */
 export const selectHasNext = (state: PlayerState) =>
-  state.queueIndex >= 0 && state.queueIndex < state.queue.length - 1;
+  state.queueIndex >= 0 &&
+  state.queueIndex < state.queue.length &&
+  (state.queueIndex < state.queue.length - 1 || state.repeatMode !== "off");

@@ -1,4 +1,4 @@
-import type { Track } from './player.store';
+import type { RepeatMode, Track } from './player.store';
 
 /**
  * Last playback session, persisted locally so reopening the app
@@ -16,6 +16,38 @@ export type PlayerSession = {
 };
 
 export const PLAYER_SESSION_STORAGE_KEY = 'wavesplayer:session:v1';
+
+/**
+ * Repeat mode is a preference, persisted under its own key rather
+ * than inside the session: it survives starting a new queue,
+ * emptying the queue (which clears the session) and reopening the
+ * app, unlike shuffle, which is session-only and never persisted.
+ */
+export const REPEAT_MODE_STORAGE_KEY = 'wavesplayer:repeat-mode:v1';
+
+/** Anything unrecognized (corrupt or future data) degrades to off. */
+export function parseRepeatMode(value: unknown): RepeatMode {
+	return value === 'all' || value === 'one' ? value : 'off';
+}
+
+/** Load the saved repeat preference; defaults to off. */
+export function loadRepeatMode(): RepeatMode {
+	try {
+		return parseRepeatMode(
+			window.localStorage.getItem(REPEAT_MODE_STORAGE_KEY)
+		);
+	} catch {
+		return 'off';
+	}
+}
+
+export function saveRepeatMode(mode: RepeatMode) {
+	try {
+		window.localStorage.setItem(REPEAT_MODE_STORAGE_KEY, mode);
+	} catch {
+		// Storage full/blocked: the preference simply will not stick.
+	}
+}
 
 /** Signed preview URLs rotate; refresh restored ones older than this. */
 export const SESSION_PREVIEW_REFRESH_AFTER_MS = 60 * 60 * 1000;
