@@ -238,51 +238,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         progress: duration > 0 ? (position / duration) * 100 : 0,
         seekRequest: position > 0 ? { id: 1, time: position } : null,
         isFullscreenOpen: false,
-      });
-    },
-
-    updateQueuePreviewUrls: (previews) => {
-      if (previews.size === 0) return;
-      const { queue, queueIndex } = get();
-      let changed = false;
-      const nextQueue = queue.map((entry) => {
-        const previewUrl =
-          entry.track.id !== undefined
-            ? previews.get(entry.track.id)
-            : undefined;
-        if (!previewUrl || previewUrl === entry.track.previewUrl) {
-          return entry;
-        }
-        changed = true;
-        return { ...entry, track: { ...entry.track, previewUrl } };
-      });
-      if (!changed) return;
-      set({
-        queue: nextQueue,
-        currentTrack: nextQueue[queueIndex]?.track ?? get().currentTrack,
-      });
-    },
-
-    restoreSession: (session) => {
-      const queue = session.queue.filter(isPlayable).map(createEntry);
-      if (queue.length === 0) return;
-      const queueIndex = clamp(session.queueIndex, 0, queue.length - 1);
-      const entry = queue[queueIndex];
-      const duration = session.duration || entry.track.duration || 0;
-      const position =
-        duration > 0 ? clamp(session.position, 0, duration) : session.position;
-      set({
-        queue,
-        queueIndex,
-        currentEntryId: entry.entryId,
-        currentTrack: entry.track,
-        // Never autoplay on entry: restored paused at the position.
-        isPlaying: false,
-        currentTime: position,
-        duration,
-        progress: duration > 0 ? (position / duration) * 100 : 0,
-        seekRequest: position > 0 ? { id: 1, time: position } : null,
-        isFullscreenOpen: false,
+        // Shuffle is not persisted: a restored queue is unshuffled.
+        ...freshOrder(queue),
       });
     },
 
