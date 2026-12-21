@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { usePlayerStore, type Track } from './player.store';
+import {
+	shuffleEntries,
+	usePlayerStore,
+	type Track
+} from './player.store';
 
 const track: Track = {
 	title: 'Midnight City',
@@ -102,6 +106,257 @@ describe('usePlayerStore', () => {
 
 		usePlayerStore.getState().closeFullscreen();
 		expect(usePlayerStore.getState().isFullscreenOpen).toBe(false);
+	});
+});
+describe('usePlayerStore shuffle', () => {
+	/** Deterministic RNG: always picks index 0 in Fisher-Yates. */
+	const zeroRandom = () => 0;
+	/** Deterministic seeded RNG for permutation checks. */
+	const seededRandom = (seed: number) => {
+		let value = seed;
+		return () => {
+			value = (value * 1103515245 + 12345) % 2147483648;
+			return value / 2147483648;
+		};
+	};
+	const queueIds = () =>
+		usePlayerStore.getState().queue.map(entry => entry.track.id);
+	const originalIds = () =>
+		usePlayerStore.getState().originalQueue.map(entry => entry.track.id);
+
+	beforeEach(() => {
+		usePlayerStore.setState({
+			currentTrack: null,
+			queue: [],
+			originalQueue: [],
+			isShuffleOn: false,
+			queueIndex: -1,
+			currentEntryId: null,
+			isPlaying: false,
+			currentTime: 0,
+			duration: 0,
+			progress: 0,
+			seekRequest: null,
+			isFullscreenOpen: false
+		});
+	});
+
+	it('shuffleEntries returns a permutation and leaves the input untouched', () => {
+		const entries = [1, 2, 3, 4, 5, 6, 7, 8];
+		const shuffled = shuffleEntries(entries, seededRandom(42));
+
+		expect([...shuffled].sort((a, b) => a - b)).toEqual(entries);
+		expect(entries).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+		expect(shuffleEntries(entries, zeroRandom)).toEqual([
+			2, 3, 4, 5, 6, 7, 8, 1
+		]);
+	});
+
+	it('enabling shuffle keeps the current track playing and shuffles only the rest', () => {
+		usePlayerStore
+			.getState()
+			.playQueue(
+				[1, 2, 3, 4, 5, 6].map(id => makeTrack(id)),
+				1
+			);
+		usePlayerStore.setState({ currentTime: 11, duration: 30, progress: 36 });
+		const currentEntryId = usePlayerStore.getState().currentEntryId;
+
+		usePlayerStore.getState().toggleShuffle(zeroRandom);
+
+		const state = usePlayerStore.getState();
+		expect(state.isShuffleOn).toBe(true);
+		// Played entry and current entry stay in place; the remaining
+		// [3, 4, 5, 6] is Fisher-Yates shuffled with the zero RNG.
+		expect(queueIds()).toEqual([1, 2, 4, 5, 6, 3]);
+		expect(originalIds()).toEqual([1, 2, 3, 4, 5, 6]);
+		// Playback is uninterrupted.
+		expect(state).toMatchObject({
+			queueIndex: 1,
+			currentEntryId,
+			isPlaying: true,
+			currentTime: 11,
+			progress: 36,
+			seekRequest: null
+		});
+		expect(state.currentTrack?.id).toBe(2);
+	});
+
+	it('next, autoplay and error-skip follow the shuffled order', () => {
+		usePlayerStore
+			.getState()
+			.playQueue(
+				[1, 2, 3, 4, 5, 6].map(id => makeTrack(id)),
+				1
+			);
+		usePlayerStore.getState().toggleShuffle(zeroRandom);
+		expect(queueIds()).toEqual([1, 2, 4, 5, 6, 3]);
+
+		expect(usePlayerStore.getState().next()).toBe(true);
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(4);
+
+		expect(usePlayerStore.getState().handleTrackEnded()).toBe(true);
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(5);
+
+		expect(usePlayerStore.getState().handlePlaybackError()).toBe(true);
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(6);
+
+		// Previous (within 3s) walks back through the shuffled order.
+		usePlayerStore.setState({ currentTime: 1 });
+		usePlayerStore.getState().previous();
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(5);
+	});
+
+	it('disabling shuffle restores the original order and current position', () => {
+		usePlayerStore
+			.getState()
+			.playQueue(
+				[1, 2, 3, 4, 5, 6].map(id => makeTrack(id)),
+				1
+			);
+		usePlayerStore.getState().toggleShuffle(zeroRandom);
+		usePlayerStore.getState().next(); // shuffled: now on track 4
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(4);
+		usePlayerStore.setState({ currentTime: 7 });
+
+		usePlayerStore.getState().toggleShuffle();
+
+		const state = usePlayerStore.getState();
+		expect(state.isShuffleOn).toBe(false);
+		expect(queueIds()).toEqual([1, 2, 3, 4, 5, 6]);
+		// Track 4 is back at its original index and keeps playing.
+		expect(state).toMatchObject({
+			queueIndex: 3,
+			isPlaying: true,
+			currentTime: 7
+		});
+		// Playback continues in original order from there.
+		expect(usePlayerStore.getState().next()).toBe(true);
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(5);
+	});
+
+	it('re-enabling shuffle reshuffles the remaining queue', () => {
+		usePlayerStore
+			.getState()
+			.playQueue(
+				[1, 2, 3, 4].map(id => makeTrack(id)),
+				0
+			);
+		usePlayerStore.getState().toggleShuffle(zeroRandom);
+		expect(queueIds()).toEqual([1, 3, 4, 2]);
+
+		usePlayerStore.getState().toggleShuffle();
+		expect(queueIds()).toEqual([1, 2, 3, 4]);
+
+		usePlayerStore.getState().toggleShuffle(zeroRandom);
+		expect(queueIds()).toEqual([1, 3, 4, 2]);
+		expect(originalIds()).toEqual([1, 2, 3, 4]);
+	});
+
+	it('jump and remove stay coherent while shuffled', () => {
+		usePlayerStore
+			.getState()
+			.playQueue(
+				[1, 2, 3, 4, 5, 6].map(id => makeTrack(id)),
+				1
+			);
+		usePlayerStore.getState().toggleShuffle(zeroRandom);
+		expect(queueIds()).toEqual([1, 2, 4, 5, 6, 3]);
+
+		// Jump uses the effective (displayed) index.
+		usePlayerStore.getState().jumpTo(4);
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(6);
+
+		// Removing a non-current entry removes it from both orders.
+		usePlayerStore.getState().removeFromQueue(5); // track 3
+		expect(queueIds()).toEqual([1, 2, 4, 5, 6]);
+		expect(originalIds()).toEqual([1, 2, 4, 5, 6]);
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(6);
+
+		// Removing the current entry loads its effective successor
+		// (the new last entry here) and keeps shuffle on.
+		usePlayerStore.getState().removeFromQueue(4); // track 6
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(5);
+		expect(usePlayerStore.getState().isShuffleOn).toBe(true);
+		expect(originalIds()).toEqual([1, 2, 4, 5]);
+
+		usePlayerStore.getState().toggleShuffle();
+		expect(queueIds()).toEqual([1, 2, 4, 5]);
+		expect(usePlayerStore.getState().queueIndex).toBe(3);
+	});
+
+	it('addToQueue while shuffled appends to the end of both orders', () => {
+		usePlayerStore
+			.getState()
+			.playQueue(
+				[1, 2, 3, 4].map(id => makeTrack(id)),
+				0
+			);
+		usePlayerStore.getState().toggleShuffle(zeroRandom);
+		expect(queueIds()).toEqual([1, 3, 4, 2]);
+
+		usePlayerStore.getState().addToQueue(makeTrack(9));
+		expect(queueIds()).toEqual([1, 3, 4, 2, 9]);
+		expect(originalIds()).toEqual([1, 2, 3, 4, 9]);
+
+		usePlayerStore.getState().toggleShuffle();
+		expect(queueIds()).toEqual([1, 2, 3, 4, 9]);
+	});
+
+	it('starting a new queue resets shuffle off', () => {
+		usePlayerStore
+			.getState()
+			.playQueue(
+				[1, 2, 3, 4].map(id => makeTrack(id)),
+				0
+			);
+		usePlayerStore.getState().toggleShuffle(zeroRandom);
+		expect(usePlayerStore.getState().isShuffleOn).toBe(true);
+
+		// New queue from search / favorites / chart.
+		usePlayerStore
+			.getState()
+			.playQueue([makeTrack(10), makeTrack(11)], 0);
+		expect(usePlayerStore.getState().isShuffleOn).toBe(false);
+		expect(queueIds()).toEqual([10, 11]);
+		expect(originalIds()).toEqual([10, 11]);
+
+		usePlayerStore.getState().toggleShuffle(zeroRandom);
+		usePlayerStore.getState().setTrack(makeTrack(12));
+		expect(usePlayerStore.getState().isShuffleOn).toBe(false);
+		expect(queueIds()).toEqual([12]);
+
+		usePlayerStore.getState().addToQueue(makeTrack(13));
+		usePlayerStore.getState().toggleShuffle(zeroRandom);
+		expect(usePlayerStore.getState().isShuffleOn).toBe(true);
+		usePlayerStore.getState().clearQueue();
+		expect(usePlayerStore.getState()).toMatchObject({
+			isShuffleOn: false,
+			queue: [],
+			originalQueue: []
+		});
+	});
+
+	it('toggling with nothing queued is a no-op', () => {
+		usePlayerStore.getState().toggleShuffle(zeroRandom);
+		expect(usePlayerStore.getState().isShuffleOn).toBe(false);
+	});
+
+	it('enabling shuffle at the last entry keeps order until unshuffled', () => {
+		usePlayerStore
+			.getState()
+			.playQueue(
+				[1, 2, 3].map(id => makeTrack(id)),
+				2
+			);
+		usePlayerStore.getState().toggleShuffle(zeroRandom);
+		expect(usePlayerStore.getState().isShuffleOn).toBe(true);
+		expect(queueIds()).toEqual([1, 2, 3]);
+		expect(usePlayerStore.getState().next()).toBe(false);
+
+		usePlayerStore.getState().toggleShuffle();
+		expect(queueIds()).toEqual([1, 2, 3]);
+		expect(usePlayerStore.getState().queueIndex).toBe(2);
 	});
 });
 

@@ -96,6 +96,40 @@ describe('PlayerControls queue transport', () => {
 		);
 		expect(usePlayerStore.getState().queueIndex).toBe(0);
 	});
+	it('centers the transport group with favorite and shuffle in equal side zones', () => {
+		usePlayerStore.getState().playQueue([makeTrack(1), makeTrack(2)], 0);
+		render(<PlayerControls />);
+
+		// Equal 1fr side columns put the transport group on the
+		// screen axis regardless of the side buttons.
+		const row = screen.getByTestId('player-controls-row');
+		expect(row).toHaveClass('grid', 'grid-cols-[1fr_auto_1fr]');
+
+		const [leftZone, transport, rightZone] = Array.from(row.children);
+		expect(leftZone).toContainElement(
+			screen.getByRole('button', { name: 'Add Track 1 to favorites' })
+		);
+		expect(rightZone).toContainElement(
+			screen.getByRole('button', { name: 'Shuffle' })
+		);
+		for (const name of ['Previous track', 'Pause', 'Next track']) {
+			expect(transport).toContainElement(
+				screen.getByRole('button', { name })
+			);
+		}
+
+		// No absolute positioning: ShuffleButton carries its own
+		// `relative` class, which previously won over `absolute
+		// right-0` and pushed the transport group off center.
+		expect(
+			screen.getByRole('button', { name: 'Shuffle' }).className
+		).not.toContain('absolute');
+		expect(
+			screen.getByRole('button', { name: 'Add Track 1 to favorites' })
+				.className
+		).not.toContain('absolute');
+	});
+
 	it('favorites the current track from the fullscreen controls', async () => {
 		const user = userEvent.setup();
 		window.localStorage.clear();

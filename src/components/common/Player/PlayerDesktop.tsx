@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { FavoriteButton } from '@/components/common/FavoriteButton';
 import { PlayerProgress } from './PlayerProgress';
 import { PlayerQueuePanel } from './PlayerQueue';
+import { ShuffleButton } from './ShuffleButton';
 import { Slider } from '@/components/ui/slider';
 import {
 	selectHasNext,
@@ -57,36 +58,50 @@ export function PlayerDesktop() {
 			</div>
 
 			<div className="flex flex-col items-center gap-1 w-1/2">
-				<div className="flex items-center gap-2">
-					<button
-						type="button"
-						aria-label="Previous track"
-						disabled={!currentTrack}
-						className={iconButtonClassName}
-						onClick={previous}>
-						<SkipBack className="w-5 h-5" aria-hidden="true" />
-					</button>
+				{/* Same three-zone layout as fullscreen: equal side
+				    columns keep the transport group on the center axis,
+				    shuffle mirrored in the left zone. */}
+				<div className="grid w-full grid-cols-[1fr_auto_1fr] items-center">
+					<div className="flex items-center justify-end pr-2">
+						<ShuffleButton
+							className={iconButtonClassName}
+							iconClassName="w-5 h-5"
+						/>
+					</div>
 
-					<button
-						type="button"
-						aria-label={isPlaying ? 'Pause' : 'Play'}
-						className="w-10 h-10 rounded-full bg-primary text-primary-foreground flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-						onClick={() => (isPlaying ? pause() : play())}>
-						{isPlaying ? (
-							<Pause aria-hidden="true" />
-						) : (
-							<Play aria-hidden="true" />
-						)}
-					</button>
+					<div className="flex items-center justify-center gap-2">
+						<button
+							type="button"
+							aria-label="Previous track"
+							disabled={!currentTrack}
+							className={iconButtonClassName}
+							onClick={previous}>
+							<SkipBack className="w-5 h-5" aria-hidden="true" />
+						</button>
 
-					<button
-						type="button"
-						aria-label="Next track"
-						disabled={!hasNext}
-						className={iconButtonClassName}
-						onClick={() => next()}>
-						<SkipForward className="w-5 h-5" aria-hidden="true" />
-					</button>
+						<button
+							type="button"
+							aria-label={isPlaying ? 'Pause' : 'Play'}
+							className="w-10 h-10 rounded-full bg-primary text-primary-foreground flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+							onClick={() => (isPlaying ? pause() : play())}>
+							{isPlaying ? (
+								<Pause aria-hidden="true" />
+							) : (
+								<Play aria-hidden="true" />
+							)}
+						</button>
+
+						<button
+							type="button"
+							aria-label="Next track"
+							disabled={!hasNext}
+							className={iconButtonClassName}
+							onClick={() => next()}>
+							<SkipForward className="w-5 h-5" aria-hidden="true" />
+						</button>
+					</div>
+
+					<div aria-hidden="true" />
 				</div>
 
 				<PlayerProgress layout="inline" />

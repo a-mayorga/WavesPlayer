@@ -7,6 +7,7 @@ import {
 } from '@/components/common/Player/player.store';
 import { FavoriteButton } from '@/components/common/FavoriteButton';
 import { PlayerProgress } from './PlayerProgress';
+import { ShuffleButton } from './ShuffleButton';
 
 type TransportButtonProps = {
 	label: string;
@@ -73,38 +74,61 @@ export function PlayerControls() {
 				<PlayerProgress layout="stacked" />
 			</div>
 
-			<div className="relative flex items-center justify-center gap-2">
-				{currentTrack?.id && (
-					<FavoriteButton
-						track={currentTrack}
-						className="absolute left-0 flex h-12 w-12 touch-manipulation items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted"
+			{/*
+			 * Three zones with equal side columns: the transport group
+			 * (previous / play / next) sits on the screen axis no matter
+			 * what the side buttons do, with favorite and shuffle
+			 * mirrored at the inner edges. Absolute positioning failed
+			 * here before — ShuffleButton's own `relative` class won
+			 * over `absolute right-0`, leaving shuffle in flow and
+			 * pushing the transport group off center.
+			 */}
+			<div
+				data-testid="player-controls-row"
+				className="grid grid-cols-[1fr_auto_1fr] items-center">
+				<div className="flex items-center justify-start">
+					{currentTrack?.id && (
+						<FavoriteButton
+							track={currentTrack}
+							className="flex h-12 w-12 touch-manipulation items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted"
+							iconClassName="h-6 w-6"
+						/>
+					)}
+				</div>
+
+				<div className="flex items-center justify-center gap-2">
+					<TransportButton
+						label="Previous track"
+						disabled={!currentTrack}
+						onActivate={previous}>
+						<SkipBack className="h-6 w-6" aria-hidden="true" />
+					</TransportButton>
+
+					<TransportButton
+						label={isPlaying ? 'Pause' : 'Play'}
+						primary
+						onActivate={() => (isPlaying ? pause() : play())}>
+						{isPlaying ? (
+							<Pause className="h-6 w-6" aria-hidden="true" />
+						) : (
+							<Play className="h-6 w-6" aria-hidden="true" />
+						)}
+					</TransportButton>
+
+					<TransportButton
+						label="Next track"
+						disabled={!hasNext}
+						onActivate={() => next()}>
+						<SkipForward className="h-6 w-6" aria-hidden="true" />
+					</TransportButton>
+				</div>
+
+				<div className="flex items-center justify-end">
+					<ShuffleButton
+						className="flex h-12 w-12 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 [@media(hover:hover)]:hover:bg-muted"
 						iconClassName="h-6 w-6"
 					/>
-				)}
-				<TransportButton
-					label="Previous track"
-					disabled={!currentTrack}
-					onActivate={previous}>
-					<SkipBack className="h-6 w-6" aria-hidden="true" />
-				</TransportButton>
-
-				<TransportButton
-					label={isPlaying ? 'Pause' : 'Play'}
-					primary
-					onActivate={() => (isPlaying ? pause() : play())}>
-					{isPlaying ? (
-						<Pause className="h-6 w-6" aria-hidden="true" />
-					) : (
-						<Play className="h-6 w-6" aria-hidden="true" />
-					)}
-				</TransportButton>
-
-				<TransportButton
-					label="Next track"
-					disabled={!hasNext}
-					onActivate={() => next()}>
-					<SkipForward className="h-6 w-6" aria-hidden="true" />
-				</TransportButton>
+				</div>
 			</div>
 		</div>
 	);

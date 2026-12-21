@@ -28,6 +28,7 @@ The project is intentionally designed as an MVP. Rather than implementing authen
 - Session restore: the last track, queue, and playback position persist in `localStorage` and reopen paused where you left off (never autoplay; stale preview URLs refresh in the background). With nothing saved or playing, the collapsed player hides entirely and the mobile tab bar sits alone at the bottom
 - Add-to-queue from search results without interrupting playback; unplayable previews are skipped automatically
 - Local favorites with heart toggles in search results (list and grid), the fullscreen and desktop players, and the queue panel; favorites persist in `localStorage` (no account or backend), play as their own queue, and stale signed preview URLs are refreshed from Deezer when the favorites view opens
+- Queue shuffle toggle in the fullscreen and desktop players and the "Up next" header: the current track keeps playing, the remaining queue is randomized, and turning shuffle off restores the original order at the current track; starting a new queue resets shuffle
 - Media Session API integration for lock screen and notification controls, including next/previous
 - Responsive layout with a mobile-first design
 - Swipeable mobile player: drag the bottom mini-player up into fullscreen, or drag back down to collapse it

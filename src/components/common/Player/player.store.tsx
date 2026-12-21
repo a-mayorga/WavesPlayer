@@ -40,10 +40,62 @@ const createEntry = (track: Track): QueueEntry => ({
 
 const isPlayable = (track: Track) => track.previewUrl.trim().length > 0;
 
+/** Random source returning [0, 1); injectable so tests are deterministic. */
+export type RandomSource = () => number;
+
+/** Fisher-Yates shuffle; returns a new array, input untouched. */
+export const shuffleEntries = <T,>(
+  entries: readonly T[],
+  random: RandomSource = Math.random,
+): T[] => {
+  const shuffled = [...entries];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.min(i, Math.floor(random() * (i + 1)));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled;
+};
+
+/**
+ * The stored original order is only trusted when it holds exactly
+ * the same entries as the effective queue. State assembled outside
+ * the queue actions (tests, a future session restore) may carry a
+ * queue without a matching original; then the queue itself is the
+ * original order.
+ */
+const coherentOriginal = (
+  queue: QueueEntry[],
+  originalQueue: QueueEntry[],
+): QueueEntry[] => {
+  if (originalQueue.length !== queue.length) return queue;
+  const originalIds = new Set(originalQueue.map((entry) => entry.entryId));
+  return queue.every((entry) => originalIds.has(entry.entryId))
+    ? originalQueue
+    : queue;
+};
+
 type PlayerState = {
   currentTrack: Track | null;
+  /**
+   * The effective playback order: what next/previous, autoplay,
+   * swipe and the "Up next" panel follow. Equals `originalQueue`
+   * while shuffle is off.
+   */
   queue: QueueEntry[];
-  /** Index into `queue`, or -1 when nothing is queued. */
+  /**
+   * The queue in its original (unshuffled) order, kept so turning
+   * shuffle off restores it with the current entry back at its
+   * original position. Entries added while shuffle is on append to
+   * the end of both orders, so they stay last after unshuffling.
+   */
+  originalQueue: QueueEntry[];
+  /**
+   * Shuffle is session-only state: it is not persisted, and starting
+   * a new queue (search, favorites, chart, single track) turns it
+   * off.
+   */
+  isShuffleOn: boolean;
+  /** Index into `queue` (the effective order), or -1 when empty. */
   queueIndex: number;
   /** Entry id of the current track; changes even for duplicate tracks. */
   currentEntryId: string | null;
@@ -66,6 +118,16 @@ type PlayerState = {
   removeFromQueue: (index: number) => void;
   clearQueue: () => void;
   jumpTo: (index: number) => void;
+  /**
+   * Toggle shuffle. Enabling keeps the already-played entries and
+   * the current entry in place (playback is uninterrupted) and
+   * randomizes only the remaining queue. Disabling restores the
+   * original order with the current entry at its original position,
+   * and playback continues from there — entries already heard while
+   * shuffled that originally sit after the current one will play
+   * again in original order.
+   */
+  toggleShuffle: (random?: RandomSource) => void;
   /** Advance to the next queue entry. Returns false at the queue end. */
   next: () => boolean;
   previous: () => void;
@@ -95,11 +157,17 @@ const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
 
 export const usePlayerStore = create<PlayerState>((set, get) => {
-  /** Load a queue entry as the current track, resetting progress. */
+  /**
+   * Load a queue entry as the current track, resetting progress.
+   * `order` replaces the original-order/shuffle state when the
+   * action changes it (new queue, removal); omitting it keeps the
+   * current shuffle state (next/previous/jump).
+   */
   const loadEntry = (
     queue: QueueEntry[],
     queueIndex: number,
     isPlaying: boolean,
+    order?: { originalQueue: QueueEntry[]; isShuffleOn: boolean },
   ) => {
     const entry = queue[queueIndex];
     set({
@@ -112,8 +180,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       duration: 0,
       progress: 0,
       seekRequest: null,
+      ...(order ?? {}),
     });
   };
+
+  /** Order state for a brand-new queue: shuffle always starts off. */
+  const freshOrder = (queue: QueueEntry[]) => ({
+    originalQueue: queue,
+    isShuffleOn: false,
+  });
 
   const advance = (isPlaying: boolean): boolean => {
     const { queue, queueIndex } = get();
@@ -125,6 +200,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   return {
     currentTrack: null,
     queue: [],
+    originalQueue: [],
+    isShuffleOn: false,
     queueIndex: -1,
     currentEntryId: null,
     isPlaying: false,
@@ -137,7 +214,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     isFullscreenOpen: false,
 
     setTrack: (track) => {
-      loadEntry([createEntry(track)], 0, true);
+      const queue = [createEntry(track)];
+      loadEntry(queue, 0, true, freshOrder(queue));
     },
 
     restoreSession: (session) => {
@@ -160,6 +238,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         progress: duration > 0 ? (position / duration) * 100 : 0,
         seekRequest: position > 0 ? { id: 1, time: position } : null,
         isFullscreenOpen: false,
+        // Shuffle is not persisted: a restored queue is unshuffled.
+        ...freshOrder(queue),
       });
     },
 
@@ -194,21 +274,28 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         0,
         queue.length - 1,
       );
-      loadEntry(queue, index, true);
+      loadEntry(queue, index, true, freshOrder(queue));
     },
 
     addToQueue: (track) => {
       if (!isPlayable(track)) return;
-      const { queue, queueIndex, currentTrack } = get();
+      const { queue, originalQueue, queueIndex, currentTrack } = get();
 
       if (!currentTrack || queue.length === 0) {
         // Nothing loaded: adding starts playback, like tapping play.
-        loadEntry([createEntry(track)], 0, true);
+        const freshQueue = [createEntry(track)];
+        loadEntry(freshQueue, 0, true, freshOrder(freshQueue));
         return;
       }
 
+      // Appends to the end of the effective order (so it plays last
+      // even while shuffled) and to the end of the original order
+      // (so it is still last after unshuffling; it is not shuffled
+      // into the remaining queue).
+      const entry = createEntry(track);
       set({
-        queue: [...queue, createEntry(track)],
+        queue: [...queue, entry],
+        originalQueue: [...coherentOriginal(queue, originalQueue), entry],
         // Defensive: a currentTrack set outside the queue actions
         // still gets a coherent index.
         queueIndex: queueIndex >= 0 ? queueIndex : 0,
@@ -216,37 +303,83 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     removeFromQueue: (index) => {
-      const { queue, queueIndex, isPlaying } = get();
+      const { queue, originalQueue, isShuffleOn, queueIndex, isPlaying } =
+        get();
       if (index < 0 || index >= queue.length) return;
 
+      const removed = queue[index];
       const nextQueue = queue.filter((_, i) => i !== index);
+      // The entry leaves both orders, by identity, so unshuffling
+      // later cannot resurrect it.
+      const nextOriginal = coherentOriginal(queue, originalQueue).filter(
+        (entry) => entry.entryId !== removed.entryId,
+      );
 
       if (nextQueue.length === 0) {
-        loadEntry([], -1, false);
+        loadEntry([], -1, false, freshOrder([]));
         return;
       }
 
       if (index < queueIndex) {
-        set({ queue: nextQueue, queueIndex: queueIndex - 1 });
+        set({
+          queue: nextQueue,
+          originalQueue: nextOriginal,
+          queueIndex: queueIndex - 1,
+        });
         return;
       }
 
       if (index > queueIndex) {
-        set({ queue: nextQueue });
+        set({ queue: nextQueue, originalQueue: nextOriginal });
         return;
       }
 
       // Removing the current entry loads whatever slides into its
-      // place (or the new last entry), preserving play/pause.
-      loadEntry(
-        nextQueue,
-        Math.min(index, nextQueue.length - 1),
-        isPlaying,
-      );
+      // place in the effective order (or the new last entry),
+      // preserving play/pause and the shuffle state.
+      loadEntry(nextQueue, Math.min(index, nextQueue.length - 1), isPlaying, {
+        originalQueue: nextOriginal,
+        isShuffleOn,
+      });
     },
 
     clearQueue: () => {
-      loadEntry([], -1, false);
+      loadEntry([], -1, false, freshOrder([]));
+    },
+
+    toggleShuffle: (random = Math.random) => {
+      const { queue, originalQueue, isShuffleOn, queueIndex, currentEntryId } =
+        get();
+      if (!currentEntryId || queueIndex < 0 || queueIndex >= queue.length) {
+        return;
+      }
+
+      const original = coherentOriginal(queue, originalQueue);
+
+      if (!isShuffleOn) {
+        // Played entries and the current entry keep their places, so
+        // the current track, its progress and the index are untouched
+        // and playback continues uninterrupted; only what comes next
+        // is randomized.
+        const head = queue.slice(0, queueIndex + 1);
+        const rest = shuffleEntries(queue.slice(queueIndex + 1), random);
+        set({
+          queue: [...head, ...rest],
+          originalQueue: original,
+          isShuffleOn: true,
+        });
+        return;
+      }
+
+      const restoredIndex = original.findIndex(
+        (entry) => entry.entryId === currentEntryId,
+      );
+      set({
+        queue: original,
+        originalQueue: original,
+        queueIndex: restoredIndex >= 0 ? restoredIndex : queueIndex,
+        isShuffleOn: false,
+      });
     },
 
     jumpTo: (index) => {
