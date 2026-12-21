@@ -304,3 +304,42 @@ describe('usePlayerStore queue', () => {
 		});
 	});
 });
+
+describe('usePlayerStore session restore', () => {
+	beforeEach(() => {
+		usePlayerStore.setState({
+			currentTrack: null,
+			queue: [],
+			queueIndex: -1,
+			currentEntryId: null,
+			isPlaying: false,
+			currentTime: 0,
+			duration: 0,
+			progress: 0,
+			seekRequest: null,
+			isFullscreenOpen: false
+		});
+	});
+
+	it('restores queue and position paused, never autoplaying', () => {
+		usePlayerStore.getState().restoreSession({
+			version: 1,
+			savedAt: Date.now(),
+			queue: [makeTrack(1), makeTrack(2)],
+			queueIndex: 1,
+			position: 9,
+			duration: 30
+		});
+
+		const state = usePlayerStore.getState();
+		expect(state.currentTrack?.id).toBe(2);
+		expect(state.isPlaying).toBe(false);
+		expect(state.currentTime).toBe(9);
+		expect(state.progress).toBe(30);
+		expect(state.queue).toHaveLength(2);
+		// Next/previous/up-next work from the restored queue.
+		usePlayerStore.setState({ currentTime: 1 });
+		usePlayerStore.getState().previous();
+		expect(usePlayerStore.getState().currentTrack?.id).toBe(1);
+	});
+});

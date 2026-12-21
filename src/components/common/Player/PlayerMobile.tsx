@@ -951,6 +951,8 @@ export function PlayerMobile() {
 		setFullscreenTarget(targetRef.current === 1 ? 0 : 1);
 	};
 
+	if (!currentTrack) return null;
+
 	const containerStyle: CSSProperties = {
 		height: viewport.height,
 		touchAction: currentTrack ? 'none' : 'auto'
