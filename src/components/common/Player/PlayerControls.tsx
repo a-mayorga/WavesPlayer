@@ -7,6 +7,7 @@ import {
 } from '@/components/common/Player/player.store';
 import { FavoriteButton } from '@/components/common/FavoriteButton';
 import { PlayerProgress } from './PlayerProgress';
+import { ShuffleButton } from './ShuffleButton';
 
 type TransportButtonProps = {
 	label: string;
@@ -105,6 +106,11 @@ export function PlayerControls() {
 					onActivate={() => next()}>
 					<SkipForward className="h-6 w-6" aria-hidden="true" />
 				</TransportButton>
+
+				<ShuffleButton
+					className="absolute right-0 flex h-12 w-12 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 [@media(hover:hover)]:hover:bg-muted"
+					iconClassName="h-6 w-6"
+				/>
 			</div>
 		</div>
 	);

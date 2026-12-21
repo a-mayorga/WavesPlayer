@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { FavoriteButton } from '@/components/common/FavoriteButton';
 import { PlayerProgress } from './PlayerProgress';
 import { PlayerQueuePanel } from './PlayerQueue';
+import { ShuffleButton } from './ShuffleButton';
 import { Slider } from '@/components/ui/slider';
 import {
 	selectHasNext,
@@ -58,6 +59,11 @@ export function PlayerDesktop() {
 
 			<div className="flex flex-col items-center gap-1 w-1/2">
 				<div className="flex items-center gap-2">
+					<ShuffleButton
+						className={iconButtonClassName}
+						iconClassName="w-5 h-5"
+					/>
+
 					<button
 						type="button"
 						aria-label="Previous track"
