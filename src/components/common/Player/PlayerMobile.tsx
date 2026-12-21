@@ -9,6 +9,7 @@ import {
 	type PointerEvent as ReactPointerEvent
 } from 'react';
 
+import { CoverTint } from './CoverTint';
 import { PlayerFullscreen } from './PlayerFullscreen';
 import {
 	clamp,
@@ -169,6 +170,7 @@ export function PlayerMobile() {
 	const containerRef = useRef<HTMLElement | null>(null);
 	const backdropRef = useRef<HTMLDivElement | null>(null);
 	const gradientRef = useRef<HTMLDivElement | null>(null);
+	const miniTintRef = useRef<HTMLDivElement | null>(null);
 	const miniStripRef = useRef<HTMLDivElement | null>(null);
 	const dividerRef = useRef<HTMLDivElement | null>(null);
 	const coverRef = useRef<HTMLButtonElement | null>(null);
@@ -236,6 +238,14 @@ export function PlayerMobile() {
 
 		if (gradientRef.current) {
 			gradientRef.current.style.opacity = String(expansion);
+		}
+
+		// The mini-player's cover tint belongs to the collapsed
+		// surface; the fullscreen glow takes over as it expands.
+		if (miniTintRef.current) {
+			miniTintRef.current.style.opacity = String(
+				1 - rangeProgress(expansion, 0, 0.25)
+			);
 		}
 
 		if (miniStripRef.current) {
@@ -413,6 +423,7 @@ export function PlayerMobile() {
 				[containerRef.current, 'transform'],
 				[backdropRef.current, 'opacity'],
 				[gradientRef.current, 'opacity'],
+				[miniTintRef.current, 'opacity'],
 				[coverRef.current, 'transform'],
 				[metadataRef.current, 'transform'],
 				[titleRef.current, 'transform'],
@@ -1005,15 +1016,28 @@ export function PlayerMobile() {
 				onPointerMove={handlePointerMove}
 				onPointerUp={event => finishDrag(event)}
 				onPointerCancel={event => finishDrag(event, true)}>
+				{/* Subtle cover-color tint on the collapsed mini-player
+				    surface, fading out as the sheet expands (opacity is
+				    written by the expansion loop). Sits under the cover,
+				    metadata, controls, and the solid divider. */}
+				<div
+					ref={miniTintRef}
+					aria-hidden="true"
+					className="pointer-events-none absolute inset-x-0 top-0"
+					style={{ height: MINI_PLAYER_HEIGHT }}>
+					<CoverTint variant="mini" />
+				</div>
+
+				{/* Fullscreen ambient glow in the cover's color (app
+				    violet/blue until extraction lands or if it fails),
+				    crossfading on track change; its opacity follows the
+				    expansion loop. */}
 				<div
 					ref={gradientRef}
 					aria-hidden="true"
-					className="pointer-events-none absolute inset-x-0 top-0 h-[60%] opacity-0"
-					style={{
-						background:
-							'radial-gradient(circle at 50% 0%, rgb(139 92 246 / 0.28), transparent 55%), linear-gradient(180deg, rgb(59 130 246 / 0.12), transparent 55%)'
-					}}
-				/>
+					className="pointer-events-none absolute inset-0 opacity-0">
+					<CoverTint variant="fullscreen" />
+				</div>
 
 				<div
 					ref={miniStripRef}

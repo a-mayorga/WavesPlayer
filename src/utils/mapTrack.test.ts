@@ -12,6 +12,7 @@ describe('mapDeezerToTrack', () => {
 				duration: 30,
 				artist: { name: 'M83' },
 				album: {
+					id: 123,
 					title: "Hurry Up, We're Dreaming",
 					cover_medium: 'https://example.com/cover.jpg'
 				}
@@ -21,6 +22,7 @@ describe('mapDeezerToTrack', () => {
 			title: 'Midnight City',
 			artist: 'M83',
 			album: "Hurry Up, We're Dreaming",
+			albumId: 123,
 			cover: 'https://example.com/cover.jpg',
 			previewUrl: 'https://example.com/preview.mp3',
 			duration: 30

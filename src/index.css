@@ -197,3 +197,26 @@ body,
 		animation: none;
 	}
 }
+
+/* Dynamic cover color: the incoming tint gradient fades in above
+   the outgoing one on track/theme change (CoverTint drops the old
+   layer after the fade). Duration matches COVER_TINT_TRANSITION_MS
+   in src/utils/coverColor.ts. */
+@keyframes cover-tint-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+.cover-tint-in {
+	animation: cover-tint-in 600ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.cover-tint-in {
+		animation: none;
+	}
+}

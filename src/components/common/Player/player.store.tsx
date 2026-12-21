@@ -8,6 +8,8 @@ export type Track = {
   title: string;
   artist: string;
   album?: string;
+  /** Deezer album id, when known; keys the cover-color cache. */
+  albumId?: number;
   cover: string;
   previewUrl: string;
   /** Full track duration in seconds, when known (favorites). */

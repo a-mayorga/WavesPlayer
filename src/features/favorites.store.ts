@@ -13,6 +13,7 @@ export type FavoriteTrack = {
 	title: string;
 	artist: string;
 	album?: string;
+	albumId?: number;
 	cover: string;
 	previewUrl: string;
 	duration?: number;
@@ -30,7 +31,8 @@ const isNonEmptyString = (value: unknown): value is string =>
 
 function parseFavorite(value: unknown): FavoriteTrack | null {
 	if (!isRecord(value)) return null;
-	const { id, title, artist, album, cover, previewUrl, duration } = value;
+	const { id, title, artist, album, albumId, cover, previewUrl, duration } =
+		value;
 	if (
 		typeof id !== 'number' ||
 		!Number.isSafeInteger(id) ||
@@ -47,6 +49,12 @@ function parseFavorite(value: unknown): FavoriteTrack | null {
 		title,
 		artist,
 		album: isNonEmptyString(album) ? album : undefined,
+		albumId:
+			typeof albumId === 'number' &&
+			Number.isSafeInteger(albumId) &&
+			albumId > 0
+				? albumId
+				: undefined,
 		cover,
 		previewUrl,
 		duration:
@@ -129,6 +137,7 @@ export const useFavoritesStore = create<FavoritesState>((set, get) => ({
 						title: track.title,
 						artist: track.artist,
 						album: track.album,
+					albumId: track.albumId,
 						cover: track.cover,
 						previewUrl: track.previewUrl,
 						duration: track.duration,
