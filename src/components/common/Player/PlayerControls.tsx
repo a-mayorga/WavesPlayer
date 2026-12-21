@@ -7,6 +7,7 @@ import {
 } from '@/components/common/Player/player.store';
 import { FavoriteButton } from '@/components/common/FavoriteButton';
 import { PlayerProgress } from './PlayerProgress';
+import { RepeatButton } from './RepeatButton';
 import { ShuffleButton } from './ShuffleButton';
 
 type TransportButtonProps = {
@@ -41,7 +42,7 @@ function TransportButton({
 			className={`flex touch-manipulation items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-default disabled:opacity-35 ${
 				primary
 					? 'h-14 w-14 bg-primary text-primary-foreground'
-					: 'h-12 w-12 [@media(hover:hover)]:hover:bg-muted'
+					: 'h-11 w-11 [@media(hover:hover)]:hover:bg-muted'
 			}`}
 			onPointerUp={event => {
 				if (!event.isPrimary || event.button !== 0 || disabled) return;
@@ -77,11 +78,18 @@ export function PlayerControls() {
 			{/*
 			 * Three zones with equal side columns: the transport group
 			 * (previous / play / next) sits on the screen axis no matter
-			 * what the side buttons do, with favorite and shuffle
-			 * mirrored at the inner edges. Absolute positioning failed
-			 * here before — ShuffleButton's own `relative` class won
-			 * over `absolute right-0`, leaving shuffle in flow and
-			 * pushing the transport group off center.
+			 * what the side buttons do, with favorite at the left edge
+			 * and the repeat + shuffle group at the right edge.
+			 * Absolute positioning failed here before — ShuffleButton's
+			 * own `relative` class won over `absolute right-0`, leaving
+			 * shuffle in flow and pushing the transport group off
+			 * center. Every side/transport button is a 44px target
+			 * (play stays 56px) and the transport gap is 4px, so the
+			 * two-button right group fits its zone even at 360px wide
+			 * (328px row inside inset-x-4: 152px transport, 88px side
+			 * zones, 88px repeat + shuffle) instead of forcing its
+			 * grid column wider and pushing play off axis; at 390px
+			 * the zones are 103px with 15px clearance from next.
 			 */}
 			<div
 				data-testid="player-controls-row"
@@ -90,13 +98,13 @@ export function PlayerControls() {
 					{currentTrack?.id && (
 						<FavoriteButton
 							track={currentTrack}
-							className="flex h-12 w-12 touch-manipulation items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted"
+							className="flex h-11 w-11 touch-manipulation items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:hover:bg-muted"
 							iconClassName="h-6 w-6"
 						/>
 					)}
 				</div>
 
-				<div className="flex items-center justify-center gap-2">
+				<div className="flex items-center justify-center gap-1">
 					<TransportButton
 						label="Previous track"
 						disabled={!currentTrack}
@@ -124,8 +132,12 @@ export function PlayerControls() {
 				</div>
 
 				<div className="flex items-center justify-end">
+					<RepeatButton
+						className="flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 [@media(hover:hover)]:hover:bg-muted"
+						iconClassName="h-6 w-6"
+					/>
 					<ShuffleButton
-						className="flex h-12 w-12 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 [@media(hover:hover)]:hover:bg-muted"
+						className="flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 [@media(hover:hover)]:hover:bg-muted"
 						iconClassName="h-6 w-6"
 					/>
 				</div>

@@ -777,7 +777,8 @@ export function PlayerMobile() {
 			queueIndex: state.queueIndex,
 			queueLength: state.queue.length,
 			currentTime: state.currentTime,
-			restartThresholdSeconds: PREVIOUS_RESTART_THRESHOLD_SECONDS
+			restartThresholdSeconds: PREVIOUS_RESTART_THRESHOLD_SECONDS,
+			wrapNext: state.repeatMode !== 'off'
 		});
 
 		if (canSwipe) {
@@ -785,7 +786,10 @@ export function PlayerMobile() {
 			// the incoming cover is the current one sliding back in.
 			const incoming =
 				direction === 'next'
-					? state.queue[state.queueIndex + 1]?.track
+					? // Repeat wraps manual next, so the incoming cover
+						// at the queue end is the first entry again.
+						(state.queue[state.queueIndex + 1] ?? state.queue[0])
+							?.track
 					: state.currentTime > PREVIOUS_RESTART_THRESHOLD_SECONDS
 						? state.currentTrack
 						: state.queue[state.queueIndex - 1]?.track;
@@ -891,7 +895,8 @@ export function PlayerMobile() {
 				queueIndex: state.queueIndex,
 				queueLength: state.queue.length,
 				currentTime: state.currentTime,
-				restartThresholdSeconds: PREVIOUS_RESTART_THRESHOLD_SECONDS
+				restartThresholdSeconds: PREVIOUS_RESTART_THRESHOLD_SECONDS,
+				wrapNext: state.repeatMode !== 'off'
 			});
 			if (
 				!cancelled &&

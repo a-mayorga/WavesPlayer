@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 
 import { FavoriteButton } from '@/components/common/FavoriteButton';
 import { usePlayerStore } from '@/components/common/Player/player.store';
+import { RepeatButton } from './RepeatButton';
 import { ShuffleButton } from './ShuffleButton';
 
 type PlayerQueuePanelProps = {
@@ -113,7 +114,8 @@ export function PlayerQueuePanel({
 							{queueIndex + 1} of {queue.length}
 						</span>
 					)}
-					<ShuffleButton className="ml-auto flex h-10 w-10 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 [@media(hover:hover)]:hover:bg-muted" />
+					<RepeatButton className="ml-auto flex h-10 w-10 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 [@media(hover:hover)]:hover:bg-muted" />
+					<ShuffleButton className="flex h-10 w-10 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 [@media(hover:hover)]:hover:bg-muted" />
 					<button
 						type="button"
 						aria-label="Close queue"

@@ -71,26 +71,30 @@ export function shouldCommitSwipe({
 
 /**
  * Whether a swipe in `direction` can do anything from the current
- * queue position. Next needs a following entry. Previous mirrors the
+ * queue position. Next needs a following entry, unless repeat is
+ * on (`wrapNext`): a swipe is a manual next, so at the queue end
+ * it wraps to the start like the button does. Previous mirrors the
  * button: it restarts the track after the restart threshold, so it
  * is available mid-track even at the queue start; at the very start
- * of the first track there is nowhere to go.
+ * of the first track there is nowhere to go (previous never wraps).
  */
 export function canSwipeDirection({
 	direction,
 	queueIndex,
 	queueLength,
 	currentTime,
-	restartThresholdSeconds
+	restartThresholdSeconds,
+	wrapNext = false
 }: {
 	direction: SwipeDirection;
 	queueIndex: number;
 	queueLength: number;
 	currentTime: number;
 	restartThresholdSeconds: number;
+	wrapNext?: boolean;
 }) {
 	if (queueIndex < 0 || queueLength === 0) return false;
-	if (direction === 'next') return queueIndex < queueLength - 1;
+	if (direction === 'next') return wrapNext || queueIndex < queueLength - 1;
 	return queueIndex > 0 || currentTime > restartThresholdSeconds;
 }
 

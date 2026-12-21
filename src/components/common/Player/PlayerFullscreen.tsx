@@ -103,7 +103,7 @@ export function PlayerFullscreen({
 				data-player-no-drag
 				aria-hidden="true"
 				inert
-				className="absolute inset-x-6 z-20 opacity-0"
+				className="absolute inset-x-4 z-20 opacity-0"
 				style={{
 					top: controlsTop,
 					pointerEvents: 'none',

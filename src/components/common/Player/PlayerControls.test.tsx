@@ -17,7 +17,8 @@ describe('PlayerControls', () => {
 			isFullscreenOpen: false,
 			queue: [],
 			queueIndex: -1,
-			currentEntryId: null
+			currentEntryId: null,
+			repeatMode: 'off'
 		});
 	});
 
@@ -61,7 +62,8 @@ describe('PlayerControls queue transport', () => {
 			duration: 30,
 			progress: 0,
 			seekRequest: null,
-			isFullscreenOpen: true
+			isFullscreenOpen: true,
+			repeatMode: 'off'
 		});
 	});
 
@@ -96,7 +98,7 @@ describe('PlayerControls queue transport', () => {
 		);
 		expect(usePlayerStore.getState().queueIndex).toBe(0);
 	});
-	it('centers the transport group with favorite and shuffle in equal side zones', () => {
+	it('centers the transport group with favorite and repeat+shuffle in equal side zones', () => {
 		usePlayerStore.getState().playQueue([makeTrack(1), makeTrack(2)], 0);
 		render(<PlayerControls />);
 
@@ -110,8 +112,35 @@ describe('PlayerControls queue transport', () => {
 			screen.getByRole('button', { name: 'Add Track 1 to favorites' })
 		);
 		expect(rightZone).toContainElement(
+			screen.getByRole('button', { name: 'Repeat off' })
+		);
+		expect(rightZone).toContainElement(
 			screen.getByRole('button', { name: 'Shuffle' })
 		);
+		// At 390px the row is 358px (inset-x-4): the 152px transport
+		// group (44 + 4 + 56 + 4 + 44) leaves 103px side zones, so
+		// the 44px + 44px repeat/shuffle group fits its zone and
+		// the equal 1fr columns keep play exactly on the axis:
+		// play center = 16 + 103 + 44 + 4 + 28 = 195 = 390 / 2.
+		// At 360px the zones shrink to exactly 88px and play stays
+		// centered (16 + 88 + 44 + 4 + 28 = 180 = 360 / 2) instead
+		// of the right group forcing its column wider.
+		expect(transport).toHaveClass('gap-1');
+		for (const name of ['Previous track', 'Next track']) {
+			expect(screen.getByRole('button', { name })).toHaveClass(
+				'h-11',
+				'w-11'
+			);
+		}
+		for (const name of ['Repeat off', 'Shuffle']) {
+			expect(screen.getByRole('button', { name })).toHaveClass(
+				'h-11',
+				'w-11'
+			);
+		}
+		expect(
+			screen.getByRole('button', { name: 'Add Track 1 to favorites' })
+		).toHaveClass('h-11', 'w-11');
 		for (const name of ['Previous track', 'Pause', 'Next track']) {
 			expect(transport).toContainElement(
 				screen.getByRole('button', { name })
@@ -125,9 +154,38 @@ describe('PlayerControls queue transport', () => {
 			screen.getByRole('button', { name: 'Shuffle' }).className
 		).not.toContain('absolute');
 		expect(
+			screen.getByRole('button', { name: 'Repeat off' }).className
+		).not.toContain('absolute');
+		expect(
 			screen.getByRole('button', { name: 'Add Track 1 to favorites' })
 				.className
 		).not.toContain('absolute');
+	});
+
+	it('enables next at the queue end under repeat and wraps', async () => {
+		const user = userEvent.setup();
+		usePlayerStore
+			.getState()
+			.playQueue([makeTrack(1), makeTrack(2)], 1);
+		render(<PlayerControls />);
+
+		const nextButton = screen.getByRole('button', { name: 'Next track' });
+		expect(nextButton).toBeDisabled();
+
+		// Repeat-all: next wraps to the first track.
+		await user.click(screen.getByRole('button', { name: 'Repeat off' }));
+		expect(nextButton).toBeEnabled();
+		await user.click(nextButton);
+		expect(usePlayerStore.getState().queueIndex).toBe(0);
+
+		// Repeat-one: manual next still advances and wraps at the end.
+		await user.click(screen.getByRole('button', { name: 'Repeat all' }));
+		expect(usePlayerStore.getState().repeatMode).toBe('one');
+		await user.click(nextButton);
+		expect(usePlayerStore.getState().queueIndex).toBe(1);
+		expect(nextButton).toBeEnabled();
+		await user.click(nextButton);
+		expect(usePlayerStore.getState().queueIndex).toBe(0);
 	});
 
 	it('favorites the current track from the fullscreen controls', async () => {

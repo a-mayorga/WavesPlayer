@@ -92,6 +92,28 @@ describe('canSwipeDirection', () => {
 		).toBe(false);
 	});
 
+	it('allows next at the queue end when repeat wraps it', () => {
+		expect(
+			canSwipeDirection({
+				...base,
+				direction: 'next',
+				queueIndex: 2,
+				currentTime: 20,
+				wrapNext: true
+			})
+		).toBe(true);
+		// Previous never wraps, repeat or not.
+		expect(
+			canSwipeDirection({
+				...base,
+				direction: 'previous',
+				queueIndex: 0,
+				currentTime: 1,
+				wrapNext: true
+			})
+		).toBe(false);
+	});
+
 	it('allows previous with an earlier entry or past the restart threshold', () => {
 		expect(
 			canSwipeDirection({ ...base, direction: 'previous', queueIndex: 1, currentTime: 0 })
