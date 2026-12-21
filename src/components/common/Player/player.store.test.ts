@@ -559,4 +559,3 @@ describe('usePlayerStore queue', () => {
 		});
 	});
 });
-
