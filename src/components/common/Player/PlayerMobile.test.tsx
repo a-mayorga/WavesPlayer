@@ -187,35 +187,23 @@ describe('PlayerMobile', () => {
 		expect(usePlayerStore.getState().isFullscreenOpen).toBe(false);
 	});
 
-	it('does not expand without a current track', () => {
+	it('renders no collapsed player without a current track', () => {
 		usePlayerStore.setState({ currentTrack: null, isPlaying: false });
 		render(<PlayerMobile />);
-		const player = screen.getByTestId('mobile-player');
 
-		fireEvent.pointerDown(player, {
-			pointerId: 4,
-			isPrimary: true,
-			button: 0,
-			clientX: 120,
-			clientY: 800
-		});
-		fireEvent.pointerMove(player, {
-			pointerId: 4,
-			isPrimary: true,
-			clientX: 120,
-			clientY: 300
-		});
-		fireEvent.pointerUp(player, {
-			pointerId: 4,
-			isPrimary: true,
-			button: 0,
-			clientX: 120,
-			clientY: 300
-		});
+		// No saved/restored track and nothing playing or paused: the
+		// tab bar sits alone, with no placeholder mini-player.
+		expect(screen.queryByTestId('mobile-player')).not.toBeInTheDocument();
+		expect(screen.queryByText('No track selected')).not.toBeInTheDocument();
+	});
 
-		expect(usePlayerStore.getState().isFullscreenOpen).toBe(false);
-		expect(player).toHaveAttribute('data-expansion', '0.000');
-		expect(screen.getByText('No track selected')).toBeInTheDocument();
+	it('keeps the collapsed player visible while paused with a track', () => {
+		usePlayerStore.setState({ isPlaying: false, currentTime: 12 });
+		render(<PlayerMobile />);
+
+		expect(screen.getByTestId('mobile-player')).toBeInTheDocument();
+		expect(screen.getByText('Midnight City')).toBeInTheDocument();
+		expect(screen.getAllByLabelText('Play')[0]).toBeInTheDocument();
 	});
 });
 

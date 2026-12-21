@@ -14,6 +14,10 @@ export const MAX_CONSECUTIVE_ERROR_SKIPS = 5;
 export function useAudioEngine() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const consecutiveErrorSkipsRef = useRef(0);
+  const loadedEntryRef = useRef<{
+    entryId: string | null;
+    previewUrl: string;
+  } | null>(null);
 
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const currentEntryId = usePlayerStore((state) => state.currentEntryId);
@@ -84,13 +88,27 @@ export function useAudioEngine() {
     if (!audio) return;
 
     if (!currentTrack) {
+      loadedEntryRef.current = null;
       audio.pause();
       audio.removeAttribute("src");
       return;
     }
 
+    // Same queue entry with a refreshed preview URL (session or
+    // favorites refresh): reload the source but keep the position
+    // and play state instead of restarting the track.
+    const isPreviewRefresh =
+      loadedEntryRef.current?.entryId === currentEntryId &&
+      loadedEntryRef.current.previewUrl !== currentTrack.previewUrl;
+    const resumeAt = isPreviewRefresh
+      ? usePlayerStore.getState().currentTime
+      : 0;
+    loadedEntryRef.current = {
+      entryId: currentEntryId,
+      previewUrl: currentTrack.previewUrl,
+    };
     audio.src = currentTrack.previewUrl;
-    audio.currentTime = 0;
+    audio.currentTime = resumeAt;
 
     // Respect the store: skipping while paused loads the next track
     // paused, while autoplay/jump/playQueue arrive with isPlaying.
