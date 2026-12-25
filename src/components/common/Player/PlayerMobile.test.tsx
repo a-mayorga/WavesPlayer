@@ -71,6 +71,10 @@ describe('PlayerMobile', () => {
 		expect(divider.className).toContain('bg-gray-400');
 		expect(divider.className).toContain('dark:bg-white/50');
 		expect(divider.style.top).toBe('67px');
+		// Dynamic cover color is fullscreen-only: the collapsed
+		// mini-player keeps its static surface, no tint layer.
+		expect(screen.queryByTestId('cover-tint-mini')).not.toBeInTheDocument();
+		expect(screen.getByTestId('cover-tint-fullscreen')).toBeInTheDocument();
 	});
 
 	it('renders one shared cover element and opens on tap', () => {

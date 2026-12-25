@@ -3,7 +3,8 @@
  *
  * The current album cover is sampled on a small canvas and reduced to
  * one saturated representative hue; the fullscreen player glows with
- * that hue and the mini-player / desktop bar get a subtle tint of it.
+ * that hue and the desktop bar gets a subtle tint of it. The
+ * collapsed mobile mini-player stays static by design.
  * Deezer's cover CDN (cdn-images.dzcdn.net, also reachable as
  * e-cdns-images.dzcdn.net) answers with
  * `Access-Control-Allow-Origin: *` (verified against a live cover),
