@@ -13,16 +13,6 @@ and a fullscreen experience with a flowing waveform and cover-derived ambient co
 
 </div>
 
-<p align="center">
-  <img src="docs/screenshots/mobile-home.jpg" width="250" alt="Home tab with Deezer chart top tracks, collapsed mini-player attached to the bottom tab bar" />
-  <img src="docs/screenshots/mobile-fullscreen.jpg" width="250" alt="Fullscreen player with cover-derived red ambient glow, flowing waveform progress and centered transport controls" />
-  <img src="docs/screenshots/mobile-search.jpg" width="250" alt="Search with All, Tracks, Artists and Albums filters and list/grid view toggle" />
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/desktop.jpg" width="760" alt="Desktop layout with sidebar, search results and bottom player bar" />
-</p>
-
 > **About this project:** Waves Player is an independent portfolio project — no accounts, no
 > business intent, no production users. It exists to demonstrate how I build frontend
 > products: gesture-driven UX, complex client state, browser APIs, and tested code.
