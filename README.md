@@ -1,137 +1,128 @@
+<div align="center">
+
 # 🎧 Waves Player
 
-**Waves Player** is a responsive music player built as a frontend-focused portfolio project. It is inspired by native music applications like YouTube Music and Spotify, with an emphasis on clean UI, smooth playback, and mobile-first interactions.
+**A gesture-driven music player for the web — native-app feel, built with React and TypeScript.**
 
-This repository showcases how I approach frontend architecture, state management, gesture-driven UX, and real-world browser APIs in a small but well-scoped product.
+Search Deezer's catalog, queue 30-second previews, and swipe between a mini-player
+and a fullscreen experience with a flowing waveform and cover-derived ambient color.
 
-**Live demo:** https://waves-player-v1.vercel.app
-**Repository:** https://github.com/a-mayorga/WavesPlayer
+[![CI](https://github.com/a-mayorga/WavesPlayer/actions/workflows/ci.yaml/badge.svg)](https://github.com/a-mayorga/WavesPlayer/actions/workflows/ci.yaml)
 
----
+**[▶ Live demo](https://waves-player-v1.vercel.app)** · Best experienced on a phone — try dragging the player up.
 
-## 🧩 Overview
+</div>
 
-Waves Player lets users search Deezer's catalog and play track previews while displaying track, artist, and album information. Deezer remains the metadata and preview provider: it keeps the demo stable and appropriately scoped for a portfolio project, rather than depending on unofficial streaming clients.
-
-The project is intentionally designed as an MVP. Rather than implementing authentication, playlists, or recommendations, the focus is on delivering a solid player experience with clean code and realistic UX decisions.
-
----
-
-## ✨ Features
-
-- Mobile bottom tab bar (Home / Search / Favorites) attached to the screen edge as an extension of the collapsed player, separated by a 1px divider: Home shows Deezer chart top tracks plus a favorites shortcut, and Search keeps the All / Tracks / Artists / Albums filters with artist top-tracks and album tracklist drill-downs
-- Deezer search with metadata, artwork, and audio previews
-- List or grid search-result views with a persisted preference; tapping any track list (search, artist top, or album) queues it for playback
-- Custom HTML5 audio engine with play/pause, progress synchronization, and seeking
-- Wave-ribbon progress scrubber (smooth crest decoded from the real preview audio that visibly flows while playing and settles on pause, seeded fallback, circular thumb, straight remainder line) with pointer drag, tap-to-seek, and keyboard slider controls in the fullscreen and desktop players
-- Playback queue built from search results, with next/previous controls, autoplay when a preview ends, and an "Up next" queue panel
-- Session restore: the last track, queue, and playback position persist in `localStorage` and reopen paused where you left off (never autoplay; stale preview URLs refresh in the background). With nothing saved or playing, the collapsed player hides entirely and the mobile tab bar sits alone at the bottom
-- Add-to-queue from search results without interrupting playback; unplayable previews are skipped automatically
-- Local favorites with heart toggles in search results (list and grid), the fullscreen and desktop players, and the queue panel; favorites persist in `localStorage` (no account or backend), play as their own queue, and stale signed preview URLs are refreshed from Deezer when the favorites view opens
-- Queue shuffle toggle in the fullscreen and desktop players and the "Up next" header: the current track keeps playing, the remaining queue is randomized, and turning shuffle off restores the original order at the current track; starting a new queue resets shuffle
-- Repeat toggle beside shuffle in the fullscreen and desktop players and the "Up next" header, cycling off → repeat all → repeat one: repeat-all wraps playback from the queue end back to its start (in shuffled order when shuffle is on, without reshuffling), repeat-one restarts the current track when it ends while a manual next still advances and wraps, and a broken preview still skips instead of looping. Repeat is a persisted preference: it survives new queues and reopening the app
-- Media Session API integration for lock screen and notification controls, including next/previous
-- Responsive layout with a mobile-first design
-- Swipeable mobile player: drag the bottom mini-player up into fullscreen, or drag back down to collapse it
-- Horizontal swipe in the fullscreen player for previous/next track (axis-locked against the collapse drag, incoming cover slides in, elastic resistance at queue ends)
-- Shared-element album cover that morphs continuously between thumbnail and large artwork in both directions
-- Dynamic cover color: the fullscreen player's ambient glow and a subtle desktop-bar tint are sampled (the collapsed mobile mini-player keeps its static surface) from the current album artwork on a canvas (Deezer's cover CDN allows CORS reads), crossfading over ~600ms on track change — deep and saturated in the dark theme, a soft pastel wash in the light theme, with lightness/saturation clamped so text and controls keep their contrast on any cover. Grayscale artwork or a failed extraction falls back to the app's violet/blue gradient, palettes are cached per album, reduced-motion swaps instantly, and the waveform keeps the app gradient
-- Gesture snap based on drag distance and release velocity, plus tap-to-open
-- Single-tap play/pause that stays responsive during expand/collapse transitions
-- Accessible control labels, keyboard collapse with Escape, and reduced-motion support
-- Animated progress indicators synced with playback
-- Automated tests and CI for lint, tests, and the production build
+> **About this project:** Waves Player is an independent portfolio project — no accounts, no
+> business intent, no production users. It exists to demonstrate how I build frontend
+> products: gesture-driven UX, complex client state, browser APIs, and tested code.
+> Playback uses Deezer's official 30-second previews and metadata.
 
 ---
 
-## 🧠 UX and Product Decisions
+## ✨ Highlights
 
-The player behaves differently on mobile and desktop on purpose.
+**Playback**
+- Queue built from any track list, with autoplay, "Up next" panel (jump / remove / add-to-queue), and automatic skipping of broken previews
+- Shuffle that keeps the current track playing and restores the original order when switched off; repeat off / all / one that composes correctly with shuffle and never loops on a broken preview
+- Session restore: reopening the app brings back the last track, queue, and position — paused, never autoplaying. With nothing saved, the collapsed player hides entirely
+- Media Session API for lock-screen and notification controls
 
-On mobile, the mini-player and fullscreen player are one unified, gesture-driven surface. A single cover element interpolates between its compact and expanded states, while metadata and controls follow the same expansion progress. The animation is optimized for compositor-friendly transform/opacity updates so the cover does not stutter after a flick-and-release swipe.
+**Discovery**
+- Search across tracks, artists, and albums, with artist top-tracks and album tracklist drill-downs
+- Home chart, list/grid views with a persisted preference, and local favorites that play as their own queue (no account or backend)
 
-On desktop, the layout provides more space for metadata and controls. Both layouts share the same underlying audio and state logic.
+**Mobile experience**
+- One unified player surface: drag the mini-player up into fullscreen and back down, with a shared-element album cover that morphs continuously between thumbnail and artwork
+- Horizontal swipe for previous/next in fullscreen, axis-locked against the collapse drag, with elastic resistance at queue ends
+- Flowing waveform progress bar decoded from the real preview audio — it visibly moves while playing and settles on pause — with drag scrubbing and full keyboard slider support
+- Dynamic cover color: the fullscreen ambient glow is sampled from the album artwork and crossfades between tracks, in light and dark themes
+- Bottom tab bar (Home / Search / Favorites) attached to the collapsed player as one continuous surface
 
----
-
-## 🛠️ Tech Stack
-
-### Frontend
-- React
-- TypeScript
-- Vite
-
-### UI and Styling
-- Tailwind CSS
-- shadcn/ui
-- Lucide React (icons)
-
-### State and Data
-- Zustand for global player state
-- TanStack React Query for data fetching and caching
-
-### Audio and Browser APIs
-- HTML5 Audio API
-- Media Session API (system media controls and metadata)
-- Pointer Events for drag gestures
-
-### External API
-- Deezer API (track previews and metadata)
-
-### Testing and CI
-- Vitest and React Testing Library, covering the player store and queue logic, audio engine, mobile gestures/transitions, and utilities
-- GitHub Actions for lint, tests, and production build
-
-### Deployment
-- Vercel
+**Quality**
+- **244 automated tests** (Vitest + React Testing Library) covering the queue state machine, gestures, persistence, and audio engine
+- CI on every push and pull request: lint, tests, and production build
+- Accessible labels, Escape-to-collapse, `prefers-reduced-motion` support, and 44px+ touch targets throughout
 
 ---
 
-## 💻 Development
+## 🧠 Technical decisions worth talking about
+
+**Gesture physics without a library.** The expand/collapse and swipe interactions run on
+Pointer Events with pointer capture and a custom `requestAnimationFrame` spring. Snap
+decisions use drag distance and release velocity (with stale-velocity decay), and the
+animation writes transforms directly to the DOM instead of re-rendering React every frame —
+that's what keeps the shared-element cover at 60fps on a phone after a flick-and-release.
+
+**A real waveform, not a decoration.** Preview MP3s are fetched and decoded with Web Audio;
+peaks are extracted, cached per track (signed preview URLs rotate, so the cache keys on the
+Deezer track ID), and rendered as a smooth crest modulated by two traveling sine waves
+while playing. A deterministic seeded waveform covers the loading and failure cases, so the
+scrubber never breaks.
+
+**Queue as a state machine.** Shuffle, repeat, autoplay, error-skipping, session restore,
+and add/remove/jump all interact. The player store keeps the original and effective
+(shuffled) orders separate, treats repeat-one vs. broken-preview skipping as an explicit
+precedence rule, and validates everything read back from `localStorage` — corrupt or stale
+data degrades to a clean state instead of crashing. Signed preview URLs older than an hour
+refresh in the background, preserving position and pause state.
+
+**Cover color with contrast guarantees.** Saturated pixels vote by hue, so a vivid accent
+wins over a muted background (a black-and-red cover glows red, not gray). Lightness and
+saturation are clamped per theme so text and controls keep their contrast on any artwork,
+grayscale covers fall back to the app gradient, and palettes are cached per album.
+
+**A proxy that isn't an open proxy.** The browser never calls Deezer directly. A Vercel
+serverless function maps an allowlist of parameters (search, chart, artist, album, track
+lookup) to Deezer paths and rejects everything else with a 400. The same mapping powers the
+Vite dev proxy, so local development behaves exactly like production.
+
+---
+
+## 🛠️ Stack
+
+| Area | Choices |
+| --- | --- |
+| UI | React 19, TypeScript, Vite 7, Tailwind CSS 4, shadcn/ui, Lucide icons |
+| State & data | Zustand (player/favorites stores), TanStack React Query (search caching) |
+| Audio & browser APIs | HTML5 Audio, Web Audio (waveform peaks), Media Session, Pointer Events, Canvas (cover color) |
+| Backend | Vercel serverless Deezer proxy with an allowlisted parameter mapping |
+| Testing & CI | Vitest, React Testing Library, GitHub Actions (lint + 244 tests + build) |
+| Deployment | Vercel |
+
+---
+
+## 💻 Running locally
 
 ```bash
 bun install
-bun run dev
+bun run dev      # Vite dev server; /api/deezer is proxied to Deezer with the production allowlist
+bun run test     # 244 tests
 bun run lint
-bun run test
 bun run build
 ```
 
----
-
-## 🗺 Roadmap
-
-Possible next steps include:
-
-- Playlists
-- User authentication
-- Offline support and caching improvements
-- Further accessibility improvements
-- End-to-end tests
-
-These features are intentionally outside the current MVP scope.
+No API keys or environment variables are needed — Deezer's public catalog endpoints power
+search, charts, and previews.
 
 ---
 
-## 📄 License
+## 🎯 Scope and limitations
 
-MIT License
+Deliberately out of scope for this MVP: user accounts, playlists, recommendations, and
+full-track streaming (previews are 30 seconds, per Deezer's API). Favorites, session, and
+preferences live in `localStorage` on the device. The interesting problem here was never
+"another CRUD app" — it was making a web player feel like a native one, with the state
+management and test coverage to back it up.
 
 ---
 
 ## 👤 Author
 
-Alberto Torres
-Frontend Software Engineer
-React, Angular, TypeScript, UI/UX
+**Alberto Torres** — Senior Frontend Engineer (Angular / React / TypeScript)
 
-GitHub: https://github.com/a-mayorga
-LinkedIn: https://linkedin.com/in/alberto-torres-m
+[GitHub](https://github.com/a-mayorga) · [LinkedIn](https://linkedin.com/in/alberto-torres-m)
 
----
+## 📄 License
 
-## 🗒 Final Notes
-
-Waves Player is a portfolio project created to demonstrate frontend engineering skills, UI decisions, and familiarity with modern tooling and browser APIs.
-
-It is not intended to be a production-ready streaming service, but a clear and honest representation of how I approach frontend development.
+MIT
